@@ -35,26 +35,33 @@ input::-webkit-inner-spin-button{appearance:none}
 .shell{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%;transition:grid-template-columns .3s}
 .shell.mini{grid-template-columns:64px minmax(0,1fr)}
 aside{background:var(--side);display:flex;flex-direction:column;gap:4px;padding:12px 10px;overflow:hidden}
-.brand{display:flex;align-items:center;justify-content:space-between;height:40px;padding-left:10px;font-weight:700;font-size:15px}
+.brand{display:flex;align-items:center;height:40px;padding-left:4px}
 .nav{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 13px;color:var(--muted);height:40px}
-.nav span,.brand span{transition:opacity .25s;white-space:nowrap}
-.nav.new{margin-bottom:8px;font-weight:600}
-.nav.new,.nav.new:hover{color:#fff}
+.nav span{transition:opacity .25s;white-space:nowrap}
+.nav.new{margin-bottom:4px;font-weight:600}
+.nav.new{color:#0f766e}
+@media(prefers-color-scheme:dark){.nav.new{color:#2dd4bf}}
+.nav.onphone{display:none}
+.account{padding-left:10px;color:var(--ink);font-weight:600}
+.account .mono{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:var(--tint);font-style:normal;font-size:12px;font-weight:700}
+.account svg{width:15px;height:15px;margin-left:auto;transform:rotate(180deg);color:var(--muted)}
+.mini .account svg{display:none}
+.onphone.on + .account{background:var(--tint)}
+.onphone.on + .account .mono{background:var(--card)}
 .nav.on{background:var(--tint);color:var(--ink);font-weight:600}
-.mini .nav span,.mini .brand span{opacity:0;width:0;overflow:hidden}
-.mini .brand{padding-left:4px}
+.mini .nav span{opacity:0;width:0;overflow:hidden}
 aside .spacer{flex:1}
 main{position:relative;min-width:0;min-height:0;overflow:clip;--slide:.42s cubic-bezier(.3,.8,.3,1)}
-.view{position:absolute;inset:0;overflow:auto;transition:transform var(--slide),opacity .3s,visibility 0s}
-.inorder .view{transform:translateX(-90px);opacity:0;visibility:hidden;pointer-events:none;transition:transform var(--slide),opacity .25s,visibility 0s .42s}
-/* an open order slides in from the right, and the list becomes a panel on the left */
-.framebox{position:absolute;inset:0;background:var(--card);transition:transform var(--slide),left var(--slide),visibility 0s}
-.framebox.off{visibility:hidden;pointer-events:none;transform:translateX(100%);transition:transform var(--slide),left var(--slide),visibility 0s .42s}
+/* the full list and the slim one beside an order fade in place; only the order itself slides */
+.view{position:absolute;inset:0;overflow:auto;transition:opacity .28s ease .14s,visibility 0s .14s}
+.inorder .view{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .14s ease,visibility 0s .14s}
+.framebox{position:absolute;inset:0;background:var(--card);transition:transform var(--slide),visibility 0s}
+.framebox.off{visibility:hidden;pointer-events:none;transform:translateX(100%);transition:transform var(--slide),left 0s .42s,visibility 0s .42s}
 .framebox iframe{transition:opacity .25s}
 .framebox.loading iframe{opacity:0}
 .paneled .framebox{left:272px}
-.listpanel{position:absolute;inset:0 auto 0 0;width:272px;display:flex;flex-direction:column;background:var(--bg);transform:translateX(-100%);visibility:hidden;transition:transform var(--slide),visibility 0s .42s}
-.paneled .listpanel{transform:none;visibility:visible;transition:transform var(--slide),visibility 0s}
+.listpanel{position:absolute;inset:0 auto 0 0;width:272px;display:flex;flex-direction:column;background:var(--bg);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .14s ease,visibility 0s .14s}
+.paneled .listpanel{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .28s ease .14s,visibility 0s .14s}
 .phead{position:relative;z-index:2;display:flex;align-items:center;gap:4px;padding:12px 10px 4px 14px}
 .listpanel .phead .search{margin:0;flex:1 1 0;width:0;min-width:0;border-radius:999px;padding:8px 14px 8px 36px;background-color:var(--card);cursor:text}
 .listpanel .phead .search::placeholder{color:var(--muted)}
@@ -102,11 +109,25 @@ main{position:relative;min-width:0;min-height:0;overflow:clip;--slide:.42s cubic
 .chip:hover{color:var(--ink);background:none}
 .chip.on,.chip.on:hover,.funnel.on{background:var(--tint);color:var(--ink);font-weight:600}
 .funnel{display:none}
-.pillbar .search,.phead .search{flex:1 1 200px;min-width:180px;margin-right:6px;border-radius:999px;padding:8px 14px 8px 36px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808794' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='m20 20-4.5-4.5'/%3E%3C/svg%3E") 11px center/18px no-repeat}
+.pillbar .search,.phead .search{flex:0 1 260px;min-width:150px;margin-right:6px;border-radius:999px;padding:8px 14px 8px 36px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808794' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='m20 20-4.5-4.5'/%3E%3C/svg%3E") 11px center/18px no-repeat}
 .chips .chip.small span{display:none}.chips .chip.small{padding:8px;min-width:0}
-.orders table{table-layout:fixed}
-.orders th,.orders td{overflow:hidden;text-overflow:ellipsis}
-.opage .c-more{overflow:visible;padding-inline:6px;text-align:center}
+table.sized{table-layout:fixed}
+.orders td,.sized th,.sized td{overflow:hidden;text-overflow:ellipsis}
+.sized td.grow{min-width:0}
+.edge{position:absolute;top:0;right:0;bottom:0;width:12px;cursor:col-resize;touch-action:none}
+.edge::after{content:"";position:absolute;right:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--line);opacity:0;transition:opacity .2s,background .2s}
+thead:hover .edge::after{opacity:1}
+.edge:hover::after,.edge.on::after{opacity:1;background:var(--accent)}
+.sizing,.sizing *{cursor:col-resize!important;user-select:none!important}
+.probe{position:absolute;top:0;left:0;height:0;overflow:hidden;visibility:hidden;display:flex;pointer-events:none}
+.probe>div{flex:none;width:max-content;white-space:nowrap}
+.probe b,.probe span{display:block;width:max-content}
+.probe b{font-size:12px;font-weight:600}
+.opage .c-more{overflow:visible;padding-inline:6px 8px;text-align:right}
+.opage th.c-more{padding-right:12px}
+.sized .c-more{position:sticky;right:0;background:var(--card);transition:background .2s}
+.rowscroll thead .c-more{z-index:3}
+.sized tbody tr:hover .c-more{background:linear-gradient(var(--hover),var(--hover)),var(--card)}
 .tight th,.tight td{padding-inline:9px}
 .tight td{font-size:13px}
 .rowscroll{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
@@ -244,7 +265,8 @@ td.c-more{width:48px;padding-block:4px;text-align:right}
 @media(max-width:720px){
 .shell,.shell.mini{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
 aside{order:2;flex-direction:row;justify-content:space-around;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
-.brand,aside .spacer,.collapse{display:none}
+.brand,aside .spacer,.collapse,.nav.account{display:none}
+.nav.onphone{display:flex}
 .nav{flex-direction:column;gap:2px;height:auto;padding:6px 14px;font-size:11px}
 .mini .nav span{opacity:1;width:auto}
 .top{padding:10px 14px}
@@ -279,7 +301,6 @@ aside{order:2;flex-direction:row;justify-content:space-around;padding:6px 6px ca
 .funnel{display:inline-grid;flex:none;border-radius:999px}
 .pillbar .search,.pillbar .search:focus,.pillbar .search:not(:placeholder-shown){flex:1 1 0;width:0;min-width:0}
 .pillbar .search::placeholder{color:var(--muted)}
-.signout{display:none!important}
 #toasts{bottom:calc(84px + env(safe-area-inset-bottom))}
 .nav{flex:1 1 0;min-width:0;padding:6px 2px}
 .nav span{font-size:0}

@@ -66,6 +66,11 @@ function noPaint(){
     if(n.tagName==="INPUT"&&n.type!=="checkbox"){ if(n.id!=="fSO"&&n.readOnly!==lock) n.readOnly=lock; }
     else if(/^(SELECT|BUTTON|LABEL)$/.test(n.tagName)&&n.inert!==lock) n.inert=lock; } });
 }
+// when the tools sit in the title bar they keep their names unless the title would be cut
+const noFit=()=>{ const root=document.documentElement, hdr=document.querySelector(".appCard > header"), t=$("poTitle"); root.classList.remove("noIcons");
+  if(hdr.classList.contains("toolsUp")&&(t.scrollWidth>t.clientWidth+1||hdr.scrollWidth>hdr.clientWidth+1)) root.classList.add("noIcons"); };
+new MutationObserver(noFit).observe(document.querySelector(".appCard > header"),{attributes:true,attributeFilter:["class"]});
+new MutationObserver(noFit).observe($("poTitle"),{childList:true}); addEventListener("resize",noFit);
 setInterval(noPaint,300);
 ["pointerdown","mousedown","click","focus","focusin","keydown","beforeinput","input","change","drop"].forEach(t=>document.addEventListener(t,e=>{
   if(!noLocked()||!(e.target instanceof Element)||!e.target.closest(noZone)||e.target.closest(".soBtn")) return;
