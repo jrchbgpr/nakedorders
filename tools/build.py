@@ -23,7 +23,11 @@ once('<button role="menuitem" id="btnRecent">Recent POs</button>', '<button role
 once('<button role="menuitem" id="btnClear">Clear all</button>', '<button role="menuitem" id="btnClear">Clear all</button><button role="menuitem" id="noDelete" style="display:none">Delete Order</button>')
 once('<span class="brand">Naked</span><span class="tape">Orders</span></h1>', 'New Order</h1><span id="noState" hidden>Cancelled</span>')
 once('<h1 id="poTitle">', '<button class="btn iconbtn" id="noList" title="Close" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="x" d="M6 6l12 12M18 6L6 18"/><path class="b" d="M19 12H5M11 6l-6 6 6 6"/></svg></button><h1 id="poTitle">')
-once('<td colspan="7" class="empty">Click PO Upload to load a PO.</td>', '<td colspan="7" class="empty">—</td>')
+once('<td colspan="7" class="empty">Click PO Upload to load a PO.</td>', '<td colspan="6" class="empty">—</td>')
+# flagged lines are tinted instead of having a Check column
+once('el("td",{colSpan:7,className:"empty"', 'el("td",{colSpan:6,className:"empty"')
+once('$("ck"+i).replaceChildren(iconEl(c, t.replace(/\\n(.)/g,(m,x)=>", "+x.toLowerCase())));', '{ const tr=$("ck"+i).parentElement, flag=c==="bad"||c==="warn"; tr.classList.toggle("flagBad",c==="bad"); tr.classList.toggle("flagWarn",c==="warn"); tr.title=flag?t.replace(/\\n(.)/g,(m,x)=>", "+x.toLowerCase()):""; }')
+once('const ths=[...tbl.querySelectorAll("thead th")], r0', 'const ths=[...tbl.querySelectorAll("thead th")].filter(th=>th.offsetWidth), r0')
 once('textContent:"Click PO Upload to load a PO."', 'textContent:"—"')
 once('add("info","Click PO Upload to start."); return out;', 'return out;')
 once('if(!out.length) out.push(["info","Click PO Upload to start."]);', '')
@@ -35,15 +39,17 @@ once("</head>", "<style>@media(max-width:720px){#noSave{position:fixed;left:14px
      ".soBtn[hidden]{display:none}.soBtn:hover{background:var(--line2);color:var(--ink)}.soLocked~.soBtn:hover{background:var(--line)}"
      "#soGen{color:var(--accent)}#soGen.bad{color:var(--bad)}"
      "#soGen.busy svg{display:none}#soGen.busy::before{content:'';width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent,#0f766e);animation:soSpin .9s linear infinite}@keyframes soSpin{to{transform:rotate(360deg)}}"
-     ".brandRow h1#poTitle{font-size:21px;font-weight:650;letter-spacing:-.01em;margin-left:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#sysTxt,.lbHdrTxt{display:none!important}.stBox.calm{display:none}"
+     ".brandRow h1#poTitle{font:400 17px/1.3 var(--f-body);letter-spacing:0;margin-left:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#sysTxt,.lbHdrTxt{display:none!important}.stBox.calm{display:none}"
      "#noState{margin-left:10px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--bad-bg);color:var(--bad);white-space:nowrap}#noState[hidden]{display:none}"
-     ".noTxt{border:0;background:none;height:38px;padding:0 12px;border-radius:9px;font:600 14px var(--f-body);color:var(--accent);cursor:pointer;white-space:nowrap;transition:background .25s}.noTxt:hover{background:var(--line2)}.noTxt.bad{color:var(--bad)}"
+     ".noTxt{border:0;background:none;height:38px;padding:0 12px;border-radius:9px;font:400 14px var(--f-body);color:var(--accent);cursor:pointer;white-space:nowrap;transition:background .25s}.noTxt:hover{background:var(--line2)}.noTxt.bad{color:var(--bad)}"
      "header.toolsUp #noCancel{display:none!important}.secWrap,#btnUploadOpen{display:none!important}#noList{flex:none;border-color:transparent;background:none;margin-left:-8px}#noList:hover{background:var(--line2)}#noList path{transition:opacity .25s,transform .3s;transform-origin:center}#noList .b,#noList.back .x{opacity:0;transform:rotate(-45deg)}#noList.back .b{opacity:1;transform:none}"
+     "html .appCard > header{flex-wrap:nowrap;box-sizing:border-box;height:52px;padding-block:0;border-bottom-color:transparent;box-shadow:none;transition:box-shadow .3s,border-color .3s}html .appCard > header.under{border-bottom-color:var(--line2);box-shadow:0 6px 14px -10px rgba(0,0,0,.28)}#noSave{font-weight:400}"
+     "#ruleOrder,#ruleShip,#ruleInv{display:none}#lineTbl tr>:nth-child(6){display:none}#lineTbl tbody td{transition:background .3s}#lineTbl tr.flagBad td{background:var(--bad-bg)}#lineTbl tr.flagWarn td{background:var(--warn-bg)}"
      "html .wrap{grid-template-columns:minmax(0,1fr)}.appCard > header .brandRow,.appCard > header .brandRow > :has(#poTitle){min-width:0}#poTitle{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.appCard > header .stBox{min-width:0;flex:0 99999 auto;overflow:hidden}"
      # the screen fits beside the list panel: tighter columns, and the tools become icons
      "html.noIcons header.toolsUp #btnEmailDd,html.noIcons header.toolsUp #btnDlDd,html.noIcons header.toolsUp #btnViewPO,html.noIcons header.toolsUp #btnSku{font-size:0;gap:3px}"
      "@media(max-width:1090px){html .wrap{min-width:716px}html .appCard>.body{padding-inline:12px}html .cols3 .col{padding:0 14px}html .cols3 .rule{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}html .cols3 .lblRow{min-width:0;gap:6px}"
-     "html #lineTbl th:nth-child(2){width:112px}html #lineTbl th:nth-child(3){width:88px}html #lineTbl th:nth-child(4){width:92px}html #lineTbl th:nth-child(5){width:104px}html #lineTbl th:nth-child(6){width:58px}html #lineTbl th:nth-child(7){width:36px}html #lineTbl th,html #lineTbl td{padding-inline:8px}}"
+     "html #lineTbl th:nth-child(2){width:112px}html #lineTbl th:nth-child(3){width:88px}html #lineTbl th:nth-child(4){width:92px}html #lineTbl th:nth-child(5){width:104px}html #lineTbl th:nth-child(7){width:36px}html #lineTbl th,html #lineTbl td{padding-inline:8px}}"
      ".noRO .cols3 input,.noRO .cols3 select{background:transparent!important;border-color:var(--line2)!important;cursor:default}.noRO .cols3 select{background-image:none!important}.noRO .custArrow,.noRO #btnAddr,.noRO .miniSw,.noRO #lines .x,.noRO #btnAdd{visibility:hidden}"
      ".noRO #lines select,.noRO #lines .skuIn{background-image:none!important}.noRO .skuCombo::after{display:none}.noRO #lines select,.noRO #lines input{border-color:transparent!important;background-color:transparent!important;cursor:default}.noOff #btnEmailDd{opacity:.4;pointer-events:none}"
      "</style></head>")

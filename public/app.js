@@ -163,7 +163,7 @@ async function signOut() { settings = null; await sb.auth.signOut(); location.ha
 let listPanel, redrawPanel = null, openKey = "", draft = null, draftNow = "";
 // the list stays beside an open order for as long as both fit
 function placePanel() {
-  const on = current === "po" && !phone.matches && main.clientWidth >= 988;
+  const on = current === "po" && !phone.matches && main.clientWidth >= 947;
   if (on && !listPanel.firstChild) buildPanel();
   main.classList.toggle("paneled", on); if (listPanel.inert === !on) return; listPanel.inert = !on; if (on) redrawPanel?.(true);
 }
@@ -544,26 +544,32 @@ function statusChip(pick) {
   b.paint = () => { const any = listFilter.tab === "All"; b.classList.toggle("on", !any); b.children[1].textContent = any ? "Status" : listFilter.tab; b.title = any ? "Status" : "Status: " + listFilter.tab; };
   return b;
 }
-function funnelBtn(pick) {
-  const b = iconBtn("funnel", "Filter", () => openMenu(b, FILTERS.map((f) => ({ label: f[1] + (filterText(f[0]) ? " · " + filterText(f[0]) : ""), icon: f[2], run: () => openFilter(b, f, pick) })), !!b.closest(".listpanel")), "funnel");
-  b.paint = () => b.classList.toggle("on", FILTERS.some(([k]) => filterText(k)));
+function funnelBtn(pick, inPanel) {
+  const rows = () => FILTERS.map((f) => h("button", { type: "button", onclick: () => { closeMenu(); openFilter(b, f, pick); } }, icon(f[2]), f[1] + (filterText(f[0]) ? " · " + filterText(f[0]) : "")));
+  // beside an open order, Status is the first line and drops down in place
+  const status = () => {
+    const now = h("b", null, listFilter.tab), list = h("div", { class: "drops" }, h("div", null, TABS.map((t) => h("button", { type: "button", role: "menuitemradio", "aria-checked": String(t === listFilter.tab), class: t === listFilter.tab ? "sel" : "", onclick: () => { closeMenu(); listFilter.tab = t; pick(); } }, h("span", null, t), icon("check")))));
+    const head = h("button", { type: "button", class: "drophead", "aria-expanded": "false", onclick: () => { const on = list.classList.toggle("open"); head.setAttribute("aria-expanded", String(on)); list.inert = !on; } }, icon("ring"), h("span", null, "Status"), now, icon("down"));
+    list.inert = true; return [head, list];
+  };
+  const b = iconBtn("funnel", "Filter", () => openPop(b, h("div", { class: "menu", role: "menu" }, inPanel ? status() : [], rows()), !inPanel), "funnel");
+  b.paint = () => b.classList.toggle("on", FILTERS.some(([k]) => filterText(k)) || (!!inPanel && listFilter.tab !== "All"));
   return b;
 }
 /* the slim list beside an open order */
 function buildPanel() {
-  const pick = () => { box.scrollTop = 0; draw(); }, status = statusChip(pick), funnel = funnelBtn(pick), search = searchBox(query);
+  const pick = () => { box.scrollTop = 0; draw(); }, funnel = funnelBtn(pick, true), search = searchBox(query);
   const box = h("div", { class: "prows", onscroll: () => listPanel.classList.toggle("under", box.scrollTop > 2) });
   search.oninput = () => { query = search.value; pick(); };
   const draw = (follow) => {
-    store.set("filter", listFilter); status.paint(); funnel.paint(); if (document.activeElement !== search) search.value = query;
+    store.set("filter", listFilter); funnel.paint(); if (document.activeElement !== search) search.value = query;
     const at = box.scrollTop, rows = matching(), wait = waitingPos().filter((r) => !draft || r.id !== draft[2]);
     box.replaceChildren(...(draft ? [h("div", { class: "prow on", "aria-current": "true", title: draft[1] }, h("b", null, draft[0]), h("span", null, draft[1] || "\u00a0"))] : []), ...wait.map((r) => h("button", { type: "button", class: "prow", title: r.name, onclick: () => openIncoming(r) }, h("b", null, r.status === "review" ? "Needs Review" : "Reading…"), h("span", null, r.name))),
       ...rows.map((o) => { const key = o.customer.toLowerCase() + "|" + (o.po || o.so || "").toUpperCase(), on = key === openKey; return h("button", { type: "button", class: "prow" + (on ? " on" : ""), "aria-current": on ? "true" : "false", title: o.customer + " " + (o.po || ""), onclick: () => !on && openOrder(o.row) }, h("b", null, o.so || "—"), h("span", null, o.customer + (o.po ? " " + o.po : ""))); }),
       ...(rows.length || wait.length || draft ? [] : [h("div", { class: "empty" }, "—")]));
     box.scrollTop = at; if (follow === true) box.querySelector(".on")?.scrollIntoView({ block: "nearest" });
   };
-  listPanel.replaceChildren(h("div", { class: "phead" }, search, h("button", { type: "button", class: "icon add", "aria-label": "New Order", "data-tip": "New Order", onclick: newOrder }, icon("plus"))),
-    h("div", { class: "pillbar" }, status, funnel), box);
+  listPanel.replaceChildren(h("div", { class: "phead" }, search, funnel, h("button", { type: "button", class: "icon add", "aria-label": "New Order", "data-tip": "New Order", onclick: newOrder }, icon("plus"))), box);
   redrawPanel = draw;
 }
 async function showOrders(quiet) {

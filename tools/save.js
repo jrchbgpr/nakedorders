@@ -70,7 +70,9 @@ function noPaint(){
 const noFit=()=>{ const root=document.documentElement, hdr=document.querySelector(".appCard > header"), t=$("poTitle"); root.classList.remove("noIcons");
   if(hdr.classList.contains("toolsUp")&&(t.scrollWidth>t.clientWidth+1||hdr.scrollWidth>hdr.clientWidth+1)) root.classList.add("noIcons"); };
 new MutationObserver(noFit).observe(document.querySelector(".appCard > header"),{attributes:true,attributeFilter:["class"]});
-new MutationObserver(noFit).observe($("poTitle"),{childList:true}); addEventListener("resize",noFit);
+new MutationObserver(noFit).observe($("poTitle"),{childList:true}); addEventListener("resize",noFit); new ResizeObserver(noFit).observe(document.querySelector(".hdrActions"));
+// the title bar separates itself only once the page has scrolled beneath it
+document.addEventListener("scroll",e=>{ if(e.target instanceof Element&&(e.target.matches(".appCard > .body")||e.target.id==="lb_body")) document.querySelector(".appCard > header").classList.toggle("under",e.target.scrollTop>2); },true);
 setInterval(noPaint,300);
 ["pointerdown","mousedown","click","focus","focusin","keydown","beforeinput","input","change","drop"].forEach(t=>document.addEventListener(t,e=>{
   if(!noLocked()||!(e.target instanceof Element)||!e.target.closest(noZone)||e.target.closest(".soBtn")) return;

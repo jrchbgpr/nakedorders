@@ -59,23 +59,24 @@ main{position:relative;min-width:0;min-height:0;overflow:clip;--slide:.42s cubic
 .framebox.off{visibility:hidden;pointer-events:none;transform:translateX(100%);transition:transform var(--slide),left 0s .42s,visibility 0s .42s}
 .framebox iframe{transition:opacity .25s}
 .framebox.loading iframe{opacity:0}
-.paneled .framebox{left:272px}
-.listpanel{position:absolute;inset:0 auto 0 0;width:272px;display:flex;flex-direction:column;background:var(--bg);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .14s ease,visibility 0s .14s}
+.paneled .framebox{left:231px}
+.listpanel{position:absolute;inset:0 auto 0 0;width:231px;display:flex;flex-direction:column;background:var(--bg);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .14s ease,visibility 0s .14s}
 .paneled .listpanel{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .28s ease .14s,visibility 0s .14s}
-.phead{position:relative;z-index:2;display:flex;align-items:center;gap:4px;padding:12px 10px 4px 14px}
+.phead{position:relative;z-index:2;display:flex;align-items:center;gap:0;height:52px;padding:0 8px 0 12px;transition:box-shadow .3s}
 .listpanel .phead .search{margin:0;flex:1 1 0;width:0;min-width:0;border-radius:999px;padding:8px 14px 8px 36px;background-color:var(--card);cursor:text}
 .listpanel .phead .search::placeholder{color:var(--muted)}
 .phead .add{position:relative;flex:none;color:#0f766e}
 @media(prefers-color-scheme:dark){.phead .add{color:#2dd4bf}}
 .phead .add,.phead .add:hover{background:none}
+.phead .icon{width:32px;height:32px;flex:none}
+.phead .funnel{margin-left:4px}
 .phead .add svg{width:22px;height:22px;transition:transform .25s}
 .phead .add:hover svg{transform:scale(1.15)}
 .add::after{content:attr(data-tip);position:absolute;z-index:3;top:calc(100% + 2px);right:0;padding:6px 10px;border-radius:8px;background:var(--ink);color:var(--card);font-size:12px;font-weight:500;white-space:nowrap;opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity .18s,transform .18s}
 .add:hover::after,.add:focus-visible::after{opacity:1;transform:none}
-.listpanel .pillbar{margin:0;padding:0 10px 0 14px;gap:2px;height:46px;position:relative;z-index:1;transition:box-shadow .3s}
-.listpanel.under .pillbar{box-shadow:0 7px 9px -7px var(--under)}
+.listpanel.under .phead{box-shadow:0 7px 9px -7px var(--under)}
 .listpanel .funnel{display:inline-grid;border-radius:999px;flex:none}
-.prows{flex:1;min-height:0;overflow:auto;padding:4px 10px 16px;overscroll-behavior:contain}
+.prows{flex:1;min-height:0;overflow:auto;padding:4px 8px 16px;overscroll-behavior:contain}
 .prow{display:grid;gap:1px;width:100%;text-align:left;padding:9px 12px;border-radius:12px;margin-bottom:2px}
 .prow:active{transform:none}
 .prow b{font-weight:600}
@@ -231,6 +232,14 @@ td.c-more{width:48px;padding-block:4px;text-align:right}
 .menu button{text-align:left;display:flex;gap:10px;align-items:center}
 .menu .danger{color:var(--red)}
 .scrim{position:fixed;inset:0;z-index:30;background:rgba(20,22,28,.4);display:grid;place-items:center;padding:20px;animation:fade .2s}
+.drophead span{flex:1}
+.drophead b{font-weight:500;color:var(--muted)}
+.menu .drophead svg:last-child{opacity:1!important;margin-left:0!important;width:15px;height:15px;color:var(--muted);transition:transform .25s}
+.drophead[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.drops{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s cubic-bezier(.3,.8,.3,1)}
+.drops.open{grid-template-rows:1fr}
+.drops>div{display:grid;overflow:hidden;min-height:0}
+.drops button{padding-left:38px}
 .dialog{background:var(--card);border-radius:16px;box-shadow:var(--pop);padding:20px;width:min(360px,100%);animation:drop .25s ease-out}
 .dialog h3{margin:0 0 18px;font-size:16px}
 .dialog p{margin:-8px 0 18px;color:var(--muted)}
