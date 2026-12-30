@@ -23,6 +23,7 @@ const ICONS = {
   labels: "M4 6v12M7 6v12M11 6v12M13 6v12M17 6v12M20 6v12",
   mail: "M4 6h16v12H4zM4 7l8 6 8-6", flask: "M10 4h4M10.5 4v6L5.5 19h13l-5-9V4M8 15h8", at: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM15.5 8.5v5c0 3 4.500 2.500 4.500-1.500a8 8 0 1 0-3 6.200", shield: "M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM9 12l2 2 4-4", tag: "M4 12V4h8l8 8-8 8zM8 8v.01", key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12l8-8M16 7l3 3", chip: "M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3", bot: "M5 9h14v10H5zM12 5v4M12 4v.01M9 13v1M15 13v1", bolt: "M13 3L5 14h6l-1 7 8-11h-6z", chev: "M9 6l6 6-6 6", copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   cal: "M5 6h14v14H5zM5 10h14M9 3.500v4M15 3.500v4", truck: "M3 7h11v9H3zM14 10h4l3 3v3h-7zM7 19a1.800 1.800 0 1 0 0-3.600A1.800 1.800 0 0 0 7 19zM17.500 19a1.800 1.800 0 1 0 0-3.600 1.800 1.800 0 0 0 0 3.600z", hash: "M10 4L8 20M16 4l-2 16M5 9h15M4 15h15", bill: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", funnel: "M4 7h16M7 12h10M10 17h4", down: "M7 10l5 5 5-5", grip: "M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01",
+  check: "M5 12.500l4.500 4.500L19 7.500", ring: "M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
   orders: "M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 3h6v3H9zM9 11h6M9 15h4",
   box: "M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10",
@@ -298,7 +299,7 @@ async function removeIncoming(row) {
 function topBar(title, ...actions) { return h("div", { class: "top" }, h("h2", null, title), actions); }
 const searchBox = (value) => { const s = h("input", { class: "search", type: "search", placeholder: "Search", "aria-label": "Search" }); s.value = value || ""; return s; };
 async function showCatalog(title, tab, cols) {
-  const page = current, search = searchBox(), box = h("div", { class: "card table rowscroll" });
+  const page = current, search = searchBox(), box = h("div", { class: "card table rowscroll", onscroll: (e) => e.currentTarget.classList.toggle("under", e.currentTarget.scrollTop > 2) });
   view.replaceChildren(h("div", { class: "opage free" }, topBar(title, search), box));
   let rows = [];
   try {
@@ -311,7 +312,7 @@ async function showCatalog(title, tab, cols) {
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const list = rows.filter((r) => !q || cols.some(([, k]) => (r[k] || "").toLowerCase().includes(q)));
-    box.replaceChildren(list.length ? h("table", null, h("thead", null, h("tr", null, cols.map(([n, , c]) => h("th", { class: c === "num" ? "num" : "" }, n)))),
+    box.replaceChildren(h("div", { class: "shade" }), list.length ? h("table", null, h("thead", null, h("tr", null, cols.map(([n, , c]) => h("th", { class: c === "num" ? "num" : "" }, n)))),
       h("tbody", null, list.map((r) => h("tr", { class: "still" }, cols.map(([, k, c]) => h("td", { class: c || "" }, r[k] || "")))))) : h("div", { class: "empty" }, "—"));
   };
   search.oninput = draw; draw();
@@ -423,13 +424,13 @@ function openColumns(anchor, done) {
 }
 async function showOrders(quiet) {
   if (quiet) { try { await loadOrders(); redraw?.(); } catch { /* next time */ } return; }
-  const search = searchBox(query), marker = h("i");
+  const search = searchBox(query);
   if (!TABS.includes(listFilter.tab)) listFilter.tab = "All";
-  const tabs = TABS.map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; box.scrollTop = 0; draw(); } }, t));
+  const status = h("button", { type: "button", class: "chip status", "aria-haspopup": "menu", onclick: () => openPop(status, h("div", { class: "menu", role: "menu" }, TABS.map((t) => h("button", { type: "button", role: "menuitemradio", "aria-checked": String(t === listFilter.tab), class: t === listFilter.tab ? "sel" : "", onclick: () => { closeMenu(); listFilter.tab = t; box.scrollTop = 0; draw(); } }, h("span", null, t), icon("check"))))) }, icon("ring"), h("span"), icon("down"));
   const chips = FILTERS.map((f) => { const b = h("button", { type: "button", class: "chip", "aria-haspopup": "dialog", onclick: () => openFilter(b, f, draw) }, icon(f[2]), h("span")); return b; });
   const funnel = iconBtn("funnel", "Filter", () => openMenu(funnel, FILTERS.map((f) => ({ label: f[1] + (filterText(f[0]) ? " · " + filterText(f[0]) : ""), icon: f[2], run: () => openFilter(funnel, f, draw) }))), "funnel");
-  const bar = h("div", { class: "pillbar" }, h("div", { class: "seg" }, marker, tabs), h("div", { class: "sep" }), h("div", { class: "chips" }, chips), funnel, search);
-  const box = h("div", { class: "card orders rowscroll" });
+  const bar = h("div", { class: "pillbar" }, status, h("div", { class: "chips" }, chips), funnel, search);
+  const box = h("div", { class: "card orders rowscroll", onscroll: (e) => e.currentTarget.classList.toggle("under", e.currentTarget.scrollTop > 2) });
   const list = () => {
     const q = query.trim().toLowerCase(), k = listFilter.sort;
     return orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && passes(o) && (!q || [o.so, o.po, o.customer, o.warehouse, o.dc, o.text].join(" ").toLowerCase().includes(q)))
@@ -438,9 +439,8 @@ async function showOrders(quiet) {
   const more = (items) => h("td", { class: "c-more" }, iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, items); }));
   const draw = () => {
     store.set("filter", listFilter);
-    for (const b of tabs) b.classList.toggle("on", b.textContent === listFilter.tab);
-    const on = tabs.find((b) => b.classList.contains("on"));
-    marker.style.width = on.offsetWidth + "px"; marker.style.transform = `translateX(${on.offsetLeft}px)`;
+    const any = listFilter.tab === "All";
+    status.classList.toggle("on", !any); status.children[1].textContent = any ? "Status" : listFilter.tab; status.title = any ? "Status" : "Status: " + listFilter.tab;
     let active = 0;
     chips.forEach((b, i) => { const [k, name] = FILTERS[i], t = filterText(k); if (t) active++; b.classList.toggle("on", !!t); b.lastChild.textContent = t || name; b.title = t ? name + ": " + t : name; });
     funnel.classList.toggle("on", !!active);
@@ -456,7 +456,7 @@ async function showOrders(quiet) {
     if (open) menuEl.anchor = gear;
     const waiting = active ? [] : incoming.filter((r) => ["All", "Draft"].includes(listFilter.tab) && (!q || (r.name + " " + r.note).toLowerCase().includes(q))), rows = list();
     const cell = (o, k) => (k === "status" ? pill(o.status) : k === "total" ? money(o.total) || "—" : k.endsWith("_date") ? day(o[k]) || "—" : o[k] || "—");
-    box.replaceChildren(h("table", { style: room }, widths(), heads(), h("tbody", null, !rows.length && !waiting.length && h("tr", { class: "still" }, h("td", { colspan: String(show.length + 1) }, h("div", { class: "empty" }, "—"))),
+    box.replaceChildren(h("div", { class: "shade" }), h("table", { style: room }, widths(), heads(), h("tbody", null, !rows.length && !waiting.length && h("tr", { class: "still" }, h("td", { colspan: String(show.length + 1) }, h("div", { class: "empty" }, "—"))),
       waiting.map((r) => h("tr", { tabindex: "0", class: "waiting", onclick: () => openIncoming(r), onkeydown: (e) => e.key === "Enter" && openIncoming(r) },
         h("td", { class: "c-wait", colspan: String(show.length) }, h("div", null, h("span", { title: r.name }, r.name + (r.status === "review" && r.note && r.note !== "Needs Review" ? " · " + r.note : "")), h("span", { class: "pill " + (r.status === "review" ? "Review" : "Draft") }, r.status === "review" ? "Needs Review" : "Reading…"))),
         more([{ label: "Delete", icon: "trash", danger: true, run: () => removeIncoming(r) }]))),
