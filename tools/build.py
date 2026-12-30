@@ -30,6 +30,9 @@ once("</head>", "<style>@media(max-width:720px){#noSave{position:fixed;left:14px
      "@media(hover:none){#soGen{opacity:1}}</style></head>")
 once('$("btnRecent").onclick=', (root / "tools/save.js").read_text(encoding="utf-8") + '$("btnRecent").onclick=')
 
+# the background reader leaves the daily system check to the visible screen
+once("async function dailyCheck(){", "async function dailyCheck(){ if(window.NO_READER) return;")
+
 # wording that pointed at the Google Sheet
 once("Check the NO Outbox tab in Customer Legend.", "Check the operations@ Sent folder.")
 once("Check that its trigger is running (NO Outbox tab in Customer Legend).", "Check the script link in Settings.")

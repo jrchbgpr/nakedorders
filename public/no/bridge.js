@@ -6,6 +6,8 @@ const app = window.parent && window.parent !== window ? window.parent.NO_APP : n
 if (!app) { location.replace("/"); return; }
 const sb = app.sb;
 const READER = window.NO_READER = /[?&]reader\b/.test(location.search);
+// browsers pause animation frames in hidden pages, and drawing a PDF page waits for one
+if (READER) window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 0);
 
 const err = (code, message) => Object.assign(new Error(message || code), { code });
 const ok = (r) => { if (r.error) throw err("server_unavailable", r.error.message); return r.data; };

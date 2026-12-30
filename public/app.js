@@ -250,7 +250,7 @@ async function readIncoming() {
   try {
     await loadIncoming();
     for (;;) {
-      const old = Date.now() - 6 * 60000;
+      const old = Date.now() - 4 * 60000;
       const row = incoming.find((r) => r.status === "new" || (r.status === "reading" && new Date(r.updated_at).getTime() < old));
       if (!row) break;
       const set = (v) => sb.from("incoming_pos").update({ ...v, updated_at: new Date().toISOString() }).eq("id", row.id);
@@ -262,7 +262,7 @@ async function readIncoming() {
       try {
         if (!reader) { reader = h("iframe", { src: "no/?reader", title: "Reader", class: "reader", tabindex: "-1", "aria-hidden": "true" }); document.body.append(reader); }
         for (let i = 0; i < 150 && !reader.contentWindow?.__noReady?.(); i++) await sleep(200);
-        out = await Promise.race([reader.contentWindow.__noDraft(await incomingFile(row), row.id), sleep(5 * 60000).then(() => ({ ok: false, why: "Took Too Long" }))]);
+        out = await Promise.race([reader.contentWindow.__noDraft(await incomingFile(row), row.id), sleep(3 * 60000).then(() => ({ ok: false, why: "Took Too Long" }))]);
       } catch (e) { out = { ok: false, why: e.message || "Couldn't Read" }; }
       if (out.ok) { await closeIncoming(row.id, "done"); toast(`New PO · ${out.customer} ${out.po}`); if (current === "orders") await showOrders(true); }
       else await set({ status: out.look || row.tries >= 1 ? "review" : "new", note: out.look ? [out.why, out.customer, out.po].filter(Boolean).join(" · ") : out.why });
