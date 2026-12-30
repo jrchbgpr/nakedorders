@@ -25,9 +25,9 @@ once("</head>", "<style>@media(max-width:720px){#noSave{position:fixed;left:14px
      ".soWrap input.soLocked{background:var(--line2)!important;color:var(--muted);cursor:default}"
      ".soBtn{position:absolute;right:6px;top:50%;width:28px;height:28px;margin-top:-14px;display:grid;place-items:center;border:0;padding:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer;transition:opacity .25s,background .25s,color .25s}"
      ".soBtn[hidden]{display:none}.soBtn:hover{background:var(--line2);color:var(--ink)}.soLocked~.soBtn:hover{background:var(--line)}"
-     "#soGen{opacity:0}.soWrap:hover #soGen,.soWrap:focus-within #soGen,#soGen.busy,#soGen.bad{opacity:1}#soGen.bad{color:var(--bad)}"
+     "#soGen{color:var(--accent)}#soGen.bad{color:var(--bad)}"
      "#soGen.busy svg{display:none}#soGen.busy::before{content:'';width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent,#0f766e);animation:soSpin .9s linear infinite}@keyframes soSpin{to{transform:rotate(360deg)}}"
-     "@media(hover:none){#soGen{opacity:1}}</style></head>")
+     "</style></head>")
 once('$("btnRecent").onclick=', (root / "tools/save.js").read_text(encoding="utf-8") + '$("btnRecent").onclick=')
 
 # the background reader leaves the daily system check to the visible screen

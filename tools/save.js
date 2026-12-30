@@ -48,7 +48,7 @@ const noApp=()=>window.parent.NO_APP;
 const noIc=d=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 { const f=$("fSO"), w=el("div",{className:"soWrap",id:"soWrap"}); f.replaceWith(w);
   w.append(f, el("button",{type:"button",className:"soBtn",id:"soEdit",title:"Edit SO #",ariaLabel:"Edit SO #",hidden:true,innerHTML:noIc("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")}),
-    el("button",{type:"button",className:"soBtn",id:"soGen",title:"Generate SO#",ariaLabel:"Generate SO#",hidden:true,innerHTML:noIc("M12 4v10M8 10.5l4 4 4-4M5 19h14")})); }
+    el("button",{type:"button",className:"soBtn",id:"soGen",title:"Generate SO#",ariaLabel:"Generate SO#",hidden:true,innerHTML:noIc("M10.500 4.500l1.700 4.800 4.800 1.700-4.800 1.700-1.700 4.800-1.700-4.800L4 11l4.800-1.700zM18 3v4M16 5h4M18.500 16v4M16.500 18h4")})); }
 let soJob=null, soBusy=false, soPolling=false, soToldFor="";
 const soWaiting=()=>!!(S.soJob && !T(S.dwsSO) && (!soJob || soJob.id!==S.soJob || soJob.status==="queued" || soJob.status==="working"));
 function soPaint(){
@@ -100,7 +100,7 @@ $("soGen").onclick=async()=>{
     const lines=S.lines.map(l=>{ const k=lineCalc(l); return {sku:k.p?k.p.SKU:"",cases:k.cases,eaches:Math.round(k.ea||0)}; });
     const r=await noApp().api({action:"generate_so",id,key:S.logKey,po:T(S.po),customer:T(S.customer),filename:`inFlow_${safe(S.customer)}_PO${safe(S.po)}.csv`,csv:toCSV([INFLOW_HEAD,...inflowRows()]),expected:{lines,total:poTotal(),ship_date:S.shipDate,invoice_date:S.invDate}});
     if(r.error){ soJob={id,status:"error",message:r.message||"Didn't Start",checked:Date.now()}; soToldFor=id; noApp().toast(r.message||"Didn't Start"); }
-    else noApp().toast("Sent to Grok Bot");
+    else noApp().toast("Generating SO#, please wait. This might take a few minutes.");
   }catch(e){ console.error(e); soJob=null; noApp().toast("No Connection"); }
   finally{ soBusy=false; soPaint(); }
 };

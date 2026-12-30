@@ -34,7 +34,7 @@ const icon = (name) => {
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", ICONS[name]); if (name === "more") p.setAttribute("stroke-width", "3"); s.append(p); return s;
 };
 const iconBtn = (name, label, onclick, cls) => h("button", { class: "icon " + (cls || ""), type: "button", title: label, "aria-label": label, onclick }, icon(name));
-const toast = (text) => { const t = h("div", { class: "toast" }, text); document.getElementById("toasts").append(t); setTimeout(() => (t.style.opacity = "0"), 2600); setTimeout(() => t.remove(), 3200); };
+const toast = (text) => { const t = h("div", { class: "toast" }, text); document.getElementById("toasts").append(t); const ms = text.length > 40 ? 6000 : 2600; setTimeout(() => (t.style.opacity = "0"), ms); setTimeout(() => t.remove(), ms + 600); };
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("no." + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("no." + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const num = (v) => { const n = Number(String(v ?? "").replace(/[$,\s]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) ? n : null; };
 const money = (n) => (n == null ? "" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));

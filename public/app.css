@@ -131,7 +131,7 @@ td.c-more{width:48px;padding-block:4px;text-align:right}
 .dialog div{display:flex;justify-content:flex-end;gap:8px}
 .dialog .danger{background:var(--redbg);color:var(--red);font-weight:600}
 #toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;display:grid;gap:8px;justify-items:center;pointer-events:none}
-.toast{background:var(--ink);color:var(--card);border-radius:999px;padding:9px 18px;box-shadow:var(--pop);animation:drop .25s;transition:opacity .5s;white-space:nowrap}
+.toast{background:var(--ink);color:var(--card);border-radius:999px;padding:9px 18px;box-shadow:var(--pop);animation:drop .25s;transition:opacity .5s;text-align:center;max-width:min(520px,calc(100vw - 32px));width:max-content}
 @keyframes drop{from{opacity:0;transform:translateY(-6px)}}
 @keyframes fade{from{opacity:0}}
 .fab{display:none}
@@ -167,6 +167,7 @@ aside{order:2;flex-direction:row;justify-content:space-around;padding:6px 6px ca
 .crow{grid-template-columns:92px minmax(0,1fr) 16px}
 .waiting td.c-po{grid-area:1/1!important;color:var(--ink)!important;font-weight:600;white-space:normal}
 .signout{display:none!important}
+#toasts{bottom:calc(84px + env(safe-area-inset-bottom))}
 .nav{flex:1 1 0;min-width:0;padding:6px 2px}
 .nav span{font-size:0}
 .nav span::after{content:attr(data-short);font-size:10px}
