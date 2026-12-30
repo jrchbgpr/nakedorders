@@ -24,6 +24,8 @@ const ICONS = {
   mail: "M4 6h16v12H4zM4 7l8 6 8-6", flask: "M10 4h4M10.5 4v6L5.5 19h13l-5-9V4M8 15h8", at: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM15.5 8.5v5c0 3 4.500 2.500 4.500-1.500a8 8 0 1 0-3 6.200", shield: "M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM9 12l2 2 4-4", tag: "M4 12V4h8l8 8-8 8zM8 8v.01", key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12l8-8M16 7l3 3", chip: "M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3", bot: "M5 9h14v10H5zM12 5v4M12 4v.01M9 13v1M15 13v1", bolt: "M13 3L5 14h6l-1 7 8-11h-6z", chev: "M9 6l6 6-6 6", copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   cal: "M5 6h14v14H5zM5 10h14M9 3.500v4M15 3.500v4", truck: "M3 7h11v9H3zM14 10h4l3 3v3h-7zM7 19a1.800 1.800 0 1 0 0-3.600A1.800 1.800 0 0 0 7 19zM17.500 19a1.800 1.800 0 1 0 0-3.600 1.800 1.800 0 0 0 0 3.600z", hash: "M10 4L8 20M16 4l-2 16M5 9h15M4 15h15", bill: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", funnel: "M4 7h16M7 12h10M10 17h4", down: "M7 10l5 5 5-5", grip: "M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01",
   check: "M5 12.500l4.500 4.500L19 7.500", ring: "M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+  search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM20 20l-4.500-4.500",
+  up: "M12 16V5M7.500 9.500L12 5l4.500 4.500M5 19h14",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
   orders: "M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 3h6v3H9zM9 11h6M9 15h4",
   box: "M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10",
@@ -66,12 +68,12 @@ function openPop(anchor, el, right) {
   el.style.maxHeight = innerHeight - r.bottom - 24 + "px";
   return el;
 }
-function openMenu(anchor, items) {
+function openMenu(anchor, items, left) {
   closeMenu();
   const r = anchor.getBoundingClientRect();
   menuEl = h("div", { class: "menu" }, items.map((it) => h("button", { type: "button", class: it.danger ? "danger" : "", onclick: () => { closeMenu(); it.run(); } }, icon(it.icon), it.label)));
   document.body.append(menuEl);
-  menuEl.style.top = r.bottom + 6 + "px"; menuEl.style.left = Math.max(8, r.right - menuEl.offsetWidth) + "px";
+  menuEl.style.top = r.bottom + 6 + "px"; menuEl.style.left = Math.max(8, left ? r.left : r.right - menuEl.offsetWidth) + "px";
 }
 document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target) && !menuEl.anchor?.contains(e.target)) closeMenu(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
@@ -112,7 +114,9 @@ async function allRows(book, tab, cols) {
 /* what the NakedOrders screens use from the app around them */
 window.NO_APP = { toast: (t) => toast(t), leave: () => leave(), confirm: (...a) => confirmBox(...a), incomingDone: (id) => closeIncoming(id, "done"),
   sb, api,
-  changed() { if (current === "orders") showOrders(true); },
+  changed() { if (current === "orders" || inOrder(current)) showOrders(true); },
+  // the open order: its key once saved, or what a new one holds so far
+  openKey(k, d) { const t = d ? d.join("|") : ""; if (k !== openKey || t !== draftNow) { openKey = k; draftNow = t; draft = d; redrawPanel?.(true); } }, listOpen: () => main.classList.contains("paneled"),
   // ask the server to send a queued email; if it can't be reached, say so instead of leaving it waiting
   async send(id) {
     for (let i = 0; i < 3; i++) {
@@ -139,15 +143,24 @@ function buildShell() {
     icon(ic), h("span", { "data-short": short || label }, label)));
   const side = h("aside", null,
     h("div", { class: "brand" }, h("span", null, "NakedOrders"), iconBtn("side", "Collapse", () => { shell.classList.toggle("mini"); store.set("mini", shell.classList.contains("mini")); }, "collapse")),
+    h("button", { class: "nav new teal", type: "button", title: "New Order", onclick: newOrder }, icon("plus"), h("span", null, "New Order")),
     PAGES.map((p) => nav(p)), h("div", { class: "spacer" }), nav(["settings", "Settings", "gear"]),
     h("button", { class: "nav signout", type: "button", title: "Sign Out", onclick: signOut }, icon("out"), h("span", { "data-short": "Sign Out" }, "Sign Out")));
   view = h("div", { class: "view", onscroll: () => { view.classList.toggle("scrolled", view.scrollTop > 4); view.querySelector(".top")?.classList.toggle("scrolled", view.scrollTop > 4); } });
   frameBox = h("div", { class: "framebox off" });
-  main = h("main", null, view, frameBox);
+  listPanel = h("section", { class: "listpanel", "aria-label": "Orders" });
+  main = h("main", null, view, listPanel, frameBox); redrawPanel = null; openKey = ""; new ResizeObserver(() => main.isConnected && placePanel()).observe(main);
   shell.append(side, main); root.replaceChildren(shell);
 }
 async function signOut() { settings = null; await sb.auth.signOut(); location.hash = ""; frame = null; showLogin(); }
 
+let listPanel, redrawPanel = null, openKey = "", draft = null, draftNow = "";
+// the list stays beside an open order for as long as both fit
+function placePanel() {
+  const on = current === "po" && !phone.matches && main.clientWidth >= 988;
+  if (on && !listPanel.firstChild) buildPanel();
+  main.classList.toggle("paneled", on); if (listPanel.inert === !on) return; listPanel.inert = !on; if (on) redrawPanel?.(true);
+}
 /* the NakedOrders screens stay loaded, so switching pages never loses the PO in progress */
 function ensureFrame(section) {
   if (frame) return;
@@ -161,7 +174,7 @@ function ensureFrame(section) {
       if (!inOrder(current)) return;
       const now = card.classList.contains("lbMode") ? "labels" : "po";
       if (now === current) return;
-      current = now; history.replaceState(null, "", "#/" + now); mark();
+      current = now; history.replaceState(null, "", "#/" + now); mark(); placePanel();
     }).observe(card, { attributes: true, attributeFilter: ["class"] });
   });
   frameBox.append(frame);
@@ -178,6 +191,12 @@ function askSave(saved) {
     document.body.append(scrim);
   });
 }
+// a background refresh never redraws the list in the middle of a click
+let pressed = false;
+const letGo = () => setTimeout(() => { pressed = false; }, 30);
+addEventListener("pointerdown", () => { pressed = true; }, true);
+addEventListener("pointerup", letGo, true); addEventListener("pointercancel", letGo, true); addEventListener("dragend", letGo, true); addEventListener("blur", letGo);
+async function released() { while (pressed) await new Promise((r) => setTimeout(r, 50)); }
 let asking = null;
 function leave() {
   const w = frame?.contentWindow;
@@ -196,6 +215,7 @@ function route() {
   closeMenu();
   const page = (location.hash.split("/")[1] || "orders");
   const next = navBtns[page] || inOrder(page) ? page : "orders";
+  if (inOrder(current) && !inOrder(next) && frame?.contentWindow?.__noReading?.()) { history.replaceState(null, "", "#/" + current); toast("Still Reading the PO"); return; }
   if (inOrder(current) && !inOrder(next) && frame?.contentWindow?.__noDirty?.()) {
     // stay on the order until she chooses
     history.replaceState(null, "", "#/" + current);
@@ -205,12 +225,13 @@ function route() {
   current = next;
   mark();
   const inFrame = inOrder(current);
-  frameBox.classList.toggle("off", !inFrame); view.hidden = inFrame;
+  frameBox.classList.toggle("off", !inFrame); main.classList.toggle("inorder", inFrame); view.inert = inFrame; placePanel();
   if (inFrame) {
     ensureFrame(current);
     frame.contentDocument?.querySelector('#secMenu [data-sec="' + current + '"]')?.click();
     return;
   }
+  if (current === "orders" && view.querySelector(".orders") && redraw) { redraw(); showOrders(true); return; } // back to the list as it was left
   view.scrollTop = 0; view.replaceChildren();
   if (current === "products") return showCatalog("Products", "Products", [["SKU", "SKU", "strong"], ["Product", "ProductName", "grow"], ["Market", "Market"], ["Case Pack", "CasePack", "num"], ["Ti", "Ti", "num"], ["Hi", "Hi", "num"], ["UPC", "UnitUPC"]]);
   if (current === "customers") return showCatalog("Customers", "Customers", [["Customer", "InflowName", "strong grow"], ["Warehouse", "Warehouse"], ["DC", "DC"], ["Delivery", "DeliveryMethod"], ["Ship Date Rule", "ShipDateRule"]]);
@@ -225,16 +246,58 @@ async function whenReady(run) {
   }
   toast("Still Loading, Try Again");
 }
+// another order can take the screen once nothing on it would be lost
+async function canSwitch() {
+  if (frame?.contentWindow?.__noReading?.()) { toast("Still Reading the PO"); return false; }
+  return leave();
+}
+let opening = 0;
 async function openOrder(rowNo) {
-  location.hash = "#/po";
+  if (!(await canSwitch())) return;
+  const mine = ++opening;
+  frameBox.classList.add("loading"); location.hash = "#/po";
   try {
     const cells = must(await sb.from("sheet_rows").select("cells").eq("book", "legend").eq("tab", "NakedOrders Log").eq("row_no", rowNo).single()).cells;
-    await whenReady((w) => { if (!w.__noOpen(cells)) toast("Couldn't Open"); });
+    await whenReady((w) => { if (mine === opening && !w.__noOpen(cells)) toast("Couldn't Open"); });
   } catch { toast("Couldn't Open"); }
+  if (mine === opening) frameBox.classList.remove("loading");
 }
+/* New Order: choose what to load first, then the order screen slides in and reads it */
+let newTab = "PO PDF";
 function newOrder() {
-  location.hash = "#/po";
-  whenReady((w) => w.__noNew());
+  if (document.querySelector(".upload")) return;
+  const close = () => { scrim.remove(); removeEventListener("keydown", esc); }, esc = (e) => e.key === "Escape" && close();
+  const go = async (run) => {
+    if (!(await canSwitch())) return;
+    close(); opening++; frameBox.classList.add("loading"); location.hash = "#/po";
+    await whenReady(run); frameBox.classList.remove("loading");
+  };
+  const file = h("input", { type: "file", accept: "application/pdf", hidden: true });
+  const take = (list) => { const f = [...list].find((x) => /pdf/i.test(x.type) || /\.pdf$/i.test(x.name)); if (!f) return list.length ? toast("Choose a PDF") : 0; go((w) => (newTab === "PO PDF" ? w.__noPdf(f) : w.__noPick(f))); };
+  file.onchange = () => { take(file.files); file.value = ""; };
+  const drop = h("button", { type: "button", class: "drop", onclick: () => file.click() }, icon("up"), h("b"), h("span", null, "or drop it here"));
+  drop.ondragover = drop.ondragenter = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files); };
+  const text = h("textarea", { "aria-label": "Order Email", placeholder: "Order Email" }), sample = h("input", { type: "checkbox", class: "switch" }); sample.checked = true;
+  const paste = h("div", { class: "pastebox" }, text, h("label", { class: "line" }, "Sample Order", sample));
+  const read = h("button", { type: "button", class: "primary teal", onclick: async () => {
+    const t = text.value.trim(); if (!t) return text.focus();
+    if (!frame?.contentWindow?.__noPaste) return toast("Still Loading, Try Again");
+    const start = (pick) => go((w) => w.__noPaste(t, sample.checked, pick));
+    const both = /amazon|sku/i.test(t) && frame.contentWindow.__noMarkets(t);
+    if (both?.length > 1) openPop(read, h("div", { class: "menu", role: "menu" }, both.map((k) => h("button", { type: "button", role: "menuitem", onclick: () => { closeMenu(); start(k); } }, "Amazon " + k))), true);
+    else start();
+  } }, "Read Order");
+  const marker = h("i"), tabs = ["PO PDF", "inFlow Picklist", "Paste Order"].map((t) => h("button", { type: "button", role: "tab", onclick: () => { newTab = t; paint(); if (t === "Paste Order") text.focus(); } }, t));
+  const paint = () => {
+    tabs.forEach((b, i) => { const on = b.textContent === newTab; b.setAttribute("aria-selected", String(on)); if (on) marker.style.transform = `translateX(${i * 100}%)`; });
+    const p = newTab === "Paste Order"; paste.hidden = read.hidden = !p; drop.hidden = p; drop.children[1].textContent = newTab === "PO PDF" ? "Choose PO PDF" : "Choose Picklist PDF";
+  };
+  const scrim = h("div", { class: "scrim", onclick: (e) => e.target === scrim && close() }, h("div", { class: "dialog upload", role: "dialog", "aria-modal": "true", "aria-label": "New Order" },
+    h("header", null, h("h3", null, "New Order"), iconBtn("x", "Close", close)), h("div", { class: "seg3", role: "tablist" }, marker, tabs), drop, paste, file,
+    h("footer", null, h("button", { type: "button", class: "plain", onclick: () => go((w) => w.__noNew()) }, "Blank Order"), h("span"), h("button", { type: "button", onclick: close }, "Cancel"), read)));
+  document.body.append(scrim); addEventListener("keydown", esc); paint(); ensureFrame("po");
 }
 
 /* ---------- POs sent in by Grok Bot ---------- */
@@ -243,7 +306,7 @@ async function closeIncoming(id, status) {
   const row = incoming.find((r) => r.id === id);
   await sb.from("incoming_pos").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
   if (row) await sb.storage.from("pdfs").remove([row.path]);
-  await loadIncoming(); redraw?.();
+  await loadIncoming(); await released(); redraw?.(); redrawPanel?.();
 }
 async function loadIncoming() {
   const r = await sb.from("incoming_pos").select("id,name,path,status,note,tries,created_at,updated_at").in("status", ["new", "reading", "review"]).order("created_at").limit(100);
@@ -268,24 +331,25 @@ async function readIncoming() {
       // take it, so another open window doesn't read the same PDF
       const claim = await set({ status: "reading", tries: row.tries + 1 }).eq("status", row.status).eq("updated_at", row.updated_at).select("id");
       if (claim.error || !claim.data?.length) { await loadIncoming(); if (incoming.some((r) => r.id === row.id && r.status === "new" && r.updated_at === row.updated_at)) break; continue; }
-      await loadIncoming(); redraw?.();
+      await loadIncoming(); await released(); redraw?.(); redrawPanel?.();
       let out;
       try {
         if (!reader) { reader = h("iframe", { src: "no/?reader", title: "Reader", class: "reader", tabindex: "-1", "aria-hidden": "true" }); document.body.append(reader); }
         for (let i = 0; i < 150 && !reader.contentWindow?.__noReady?.(); i++) await sleep(200);
         out = await Promise.race([reader.contentWindow.__noDraft(await incomingFile(row), row.id), sleep(3 * 60000).then(() => ({ ok: false, why: "Took Too Long" }))]);
       } catch (e) { out = { ok: false, why: e.message || "Couldn't Read" }; }
-      if (out.ok) { await closeIncoming(row.id, "done"); toast(`New PO · ${out.customer} ${out.po}`); if (current === "orders") await showOrders(true); }
+      if (out.ok) { await closeIncoming(row.id, "done"); toast(`New PO · ${out.customer} ${out.po}`); await showOrders(true); }
       else await set({ status: out.look || row.tries >= 1 ? "review" : "new", note: out.look ? [out.why, out.customer, out.po].filter(Boolean).join(" · ") : out.why });
       if (out.why === "Took Too Long") { reader.remove(); reader = null; }
-      await loadIncoming(); redraw?.();
+      await loadIncoming(); await released(); redraw?.(); redrawPanel?.();
     }
   } catch (e) { console.warn(e); }
   readBusy = false;
 }
 async function openIncoming(row) {
   if (row.status !== "review") return toast("Still Reading");
-  location.hash = "#/po";
+  if (!(await canSwitch())) return;
+  opening++; location.hash = "#/po";
   try {
     const file = await incomingFile(row);
     await whenReady(async (w) => { const r = await w.__noReadFile(file, row.id); if (!r.ok) toast(r.why); });
@@ -422,39 +486,67 @@ function openColumns(anchor, done) {
   };
   paint(); openPop(anchor, el, true);
 }
+function matching() {
+  const q = query.trim().toLowerCase(), k = listFilter.sort;
+  return orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && passes(o) && (!q || [o.so, o.po, o.customer, o.warehouse, o.dc, o.text].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => (k === "total" || k === "cases" ? (a[k] || 0) - (b[k] || 0) : String(a[k] ?? "").localeCompare(String(b[k] ?? ""), undefined, { numeric: true })) * listFilter.dir || b.row - a.row);
+}
+const waitingPos = () => { const q = query.trim().toLowerCase(); return FILTERS.some(([k]) => filterText(k)) ? [] : incoming.filter((r) => ["All", "Draft"].includes(listFilter.tab) && (!q || (r.name + " " + r.note).toLowerCase().includes(q))); };
+function statusChip(pick) {
+  const b = h("button", { type: "button", class: "chip status", "aria-haspopup": "menu", onclick: () => openPop(b, h("div", { class: "menu", role: "menu" }, TABS.map((t) => h("button", { type: "button", role: "menuitemradio", "aria-checked": String(t === listFilter.tab), class: t === listFilter.tab ? "sel" : "", onclick: () => { closeMenu(); listFilter.tab = t; pick(); } }, h("span", null, t), icon("check"))))) }, icon("ring"), h("span"), icon("down"));
+  b.paint = () => { const any = listFilter.tab === "All"; b.classList.toggle("on", !any); b.children[1].textContent = any ? "Status" : listFilter.tab; b.title = any ? "Status" : "Status: " + listFilter.tab; };
+  return b;
+}
+function funnelBtn(pick) {
+  const b = iconBtn("funnel", "Filter", () => openMenu(b, FILTERS.map((f) => ({ label: f[1] + (filterText(f[0]) ? " · " + filterText(f[0]) : ""), icon: f[2], run: () => openFilter(b, f, pick) })), !!b.closest(".listpanel")), "funnel");
+  b.paint = () => b.classList.toggle("on", FILTERS.some(([k]) => filterText(k)));
+  return b;
+}
+/* the slim list beside an open order */
+function buildPanel() {
+  const pick = () => { box.scrollTop = 0; draw(); }, status = statusChip(pick), funnel = funnelBtn(pick), search = searchBox(query);
+  const box = h("div", { class: "prows", onscroll: () => listPanel.classList.toggle("under", box.scrollTop > 2) });
+  search.oninput = () => { query = search.value; pick(); };
+  const draw = (follow) => {
+    store.set("filter", listFilter); status.paint(); funnel.paint(); if (document.activeElement !== search) search.value = query;
+    const at = box.scrollTop, rows = matching(), wait = waitingPos().filter((r) => !draft || r.id !== draft[2]);
+    box.replaceChildren(...(draft ? [h("div", { class: "prow on", "aria-current": "true", title: draft[1] }, h("b", null, draft[0]), h("span", null, draft[1] || "\u00a0"))] : []), ...wait.map((r) => h("button", { type: "button", class: "prow", title: r.name, onclick: () => openIncoming(r) }, h("b", null, r.status === "review" ? "Needs Review" : "Reading…"), h("span", null, r.name))),
+      ...rows.map((o) => { const key = o.customer.toLowerCase() + "|" + (o.po || o.so || "").toUpperCase(), on = key === openKey; return h("button", { type: "button", class: "prow" + (on ? " on" : ""), "aria-current": on ? "true" : "false", title: o.customer + " " + (o.po || ""), onclick: () => !on && openOrder(o.row) }, h("b", null, o.so || "—"), h("span", null, o.customer + (o.po ? " " + o.po : ""))); }),
+      ...(rows.length || wait.length || draft ? [] : [h("div", { class: "empty" }, "—")]));
+    box.scrollTop = at; if (follow === true) box.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  };
+  listPanel.replaceChildren(h("div", { class: "phead" }, search, h("button", { type: "button", class: "icon add", "aria-label": "New Order", "data-tip": "New Order", onclick: newOrder }, icon("plus"))),
+    h("div", { class: "pillbar" }, status, funnel), box);
+  redrawPanel = draw;
+}
 async function showOrders(quiet) {
-  if (quiet) { try { await loadOrders(); redraw?.(); } catch { /* next time */ } return; }
+  if (quiet) { try { await loadOrders(); await released(); redraw?.(); redrawPanel?.(); } catch { /* next time */ } return; }
   const search = searchBox(query);
   if (!TABS.includes(listFilter.tab)) listFilter.tab = "All";
-  const status = h("button", { type: "button", class: "chip status", "aria-haspopup": "menu", onclick: () => openPop(status, h("div", { class: "menu", role: "menu" }, TABS.map((t) => h("button", { type: "button", role: "menuitemradio", "aria-checked": String(t === listFilter.tab), class: t === listFilter.tab ? "sel" : "", onclick: () => { closeMenu(); listFilter.tab = t; box.scrollTop = 0; draw(); } }, h("span", null, t), icon("check"))))) }, icon("ring"), h("span"), icon("down"));
+  const pick = () => { box.scrollTop = 0; draw(); }, status = statusChip(pick);
   const chips = FILTERS.map((f) => { const b = h("button", { type: "button", class: "chip", "aria-haspopup": "dialog", onclick: () => openFilter(b, f, draw) }, icon(f[2]), h("span")); return b; });
-  const funnel = iconBtn("funnel", "Filter", () => openMenu(funnel, FILTERS.map((f) => ({ label: f[1] + (filterText(f[0]) ? " · " + filterText(f[0]) : ""), icon: f[2], run: () => openFilter(funnel, f, draw) }))), "funnel");
-  const bar = h("div", { class: "pillbar" }, status, h("div", { class: "chips" }, chips), funnel, search);
+  const funnel = funnelBtn(pick);
+  const bar = h("div", { class: "pillbar" }, search, status, h("div", { class: "chips" }, chips), funnel);
+  // filters keep their names for as long as there is room, then turn into icons from the right
+  const fit = () => { chips.forEach((b) => b.classList.remove("small")); for (let i = chips.length - 1; i >= 0 && bar.scrollWidth > bar.clientWidth; i--) chips[i].classList.add("small"); };
+  new ResizeObserver(fit).observe(bar); document.fonts?.ready.then(fit);
   const box = h("div", { class: "card orders rowscroll", onscroll: (e) => e.currentTarget.classList.toggle("under", e.currentTarget.scrollTop > 2) });
-  const list = () => {
-    const q = query.trim().toLowerCase(), k = listFilter.sort;
-    return orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && passes(o) && (!q || [o.so, o.po, o.customer, o.warehouse, o.dc, o.text].join(" ").toLowerCase().includes(q)))
-      .sort((a, b) => (k === "total" || k === "cases" ? (a[k] || 0) - (b[k] || 0) : String(a[k] ?? "").localeCompare(String(b[k] ?? ""), undefined, { numeric: true })) * listFilter.dir || b.row - a.row);
-  };
   const more = (items) => h("td", { class: "c-more" }, iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, items); }));
   const draw = () => {
     store.set("filter", listFilter);
-    const any = listFilter.tab === "All";
-    status.classList.toggle("on", !any); status.children[1].textContent = any ? "Status" : listFilter.tab; status.title = any ? "Status" : "Status: " + listFilter.tab;
-    let active = 0;
-    chips.forEach((b, i) => { const [k, name] = FILTERS[i], t = filterText(k); if (t) active++; b.classList.toggle("on", !!t); b.lastChild.textContent = t || name; b.title = t ? name + ": " + t : name; });
-    funnel.classList.toggle("on", !!active);
-    const show = phone.matches ? COLS_START : cols, q = query.trim().toLowerCase();
+    status.paint(); funnel.paint(); if (document.activeElement !== search) search.value = query;
+    chips.forEach((b, i) => { const [k, name] = FILTERS[i], t = filterText(k); b.classList.toggle("on", !!t); b.lastChild.textContent = t || name; b.title = t ? name + ": " + t : name; }); fit();
+    const show = phone.matches ? COLS_START : cols;
     const share = (k) => COLS[k][show.length > 8 ? 3 : 2], sum = show.reduce((n, k) => n + share(k), 0), least = show.reduce((n, k) => n + COLS[k][3], 52);
     const widths = () => !phone.matches && h("colgroup", null, show.map((k) => h("col", { style: `width:${(share(k) / sum * 95.5).toFixed(3)}%` })), h("col", { style: "width:4.5%" }));
     const tight = show.length > 8; box.classList.toggle("tight", tight);
-    const room = phone.matches ? "" : `min-width:${Math.round(least * (tight ? 0.86 : 1))}px`;
+    const room = phone.matches ? "" : `min-width:${Math.round(least * (tight ? 1 : 1.14))}px`;
     const sort = (k) => { listFilter.dir = listFilter.sort === k ? -listFilter.dir : 1; listFilter.sort = k; draw(); };
     const gear = iconBtn("gear", "Columns", () => openColumns(gear, draw), "small");
     const open = menuEl?.classList.contains("columns"), at = box.scrollTop;
     const heads = () => h("thead", null, h("tr", null, show.map((k) => h("th", { class: COLS[k][1].includes("num") ? "num" : "", title: COLS[k][0], onclick: () => sort(k) }, COLS[k][0] + (listFilter.sort === k ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))), h("th", { class: "c-more" }, gear)));
     if (open) menuEl.anchor = gear;
-    const waiting = active ? [] : incoming.filter((r) => ["All", "Draft"].includes(listFilter.tab) && (!q || (r.name + " " + r.note).toLowerCase().includes(q))), rows = list();
+    const waiting = waitingPos(), rows = matching();
     const cell = (o, k) => (k === "status" ? pill(o.status) : k === "total" ? money(o.total) || "—" : k.endsWith("_date") ? day(o[k]) || "—" : o[k] || "—");
     box.replaceChildren(h("div", { class: "shade" }), h("table", { style: room }, widths(), heads(), h("tbody", null, !rows.length && !waiting.length && h("tr", { class: "still" }, h("td", { colspan: String(show.length + 1) }, h("div", { class: "empty" }, "—"))),
       waiting.map((r) => h("tr", { tabindex: "0", class: "waiting", onclick: () => openIncoming(r), onkeydown: (e) => e.key === "Enter" && openIncoming(r) },
@@ -465,7 +557,7 @@ async function showOrders(quiet) {
     box.scrollTop = at;
   };
   search.oninput = () => { query = search.value; box.scrollTop = 0; draw(); };
-  const top = topBar("Orders", h("button", { class: "primary teal newbtn", type: "button", onclick: newOrder }, "New Order"));
+  const top = topBar("Orders");
   const page = h("div", { class: "opage" }, top, bar, box);
   view.replaceChildren(page, iconBtn("plus", "New Order", newOrder, "fab primary teal"));
   redraw = () => { if (box.isConnected) draw(); };
@@ -633,11 +725,12 @@ function paintSettings(s, g, rows) {
 let started = false;
 function start() {
   // a reload starts on the Orders list
-  if (inOrder(location.hash.split("/")[1])) history.replaceState(null, "", "#/orders");
+  if (location.hash.split("/")[1] === "po") history.replaceState(null, "", "#/orders");
   buildShell(); route();
   if (started) return; started = true;
   window.addEventListener("hashchange", route);
-  const refresh = () => { if (!document.hidden && main?.isConnected && current === "orders") showOrders(true); };
+  const refresh = () => { if (!document.hidden && main?.isConnected && (current === "orders" || inOrder(current))) showOrders(true); };
+  setTimeout(() => main?.isConnected && ensureFrame("po"), 1500); // ready before the first order is opened
   setInterval(refresh, 60000); setInterval(readIncoming, 20000); setTimeout(readIncoming, 3000);
   setTimeout(() => loadSettings().then((r) => (settings ||= r)).catch(() => {}), 800); window.addEventListener("focus", refresh);
 }

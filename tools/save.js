@@ -7,9 +7,14 @@ let noTouched=false, noBusy=false, noPass=false;
 window.__noReady=()=>!!(customers.length&&products.length&&syncReady);
 window.__noDirty=noDirty;
 window.__noSaved=()=>!!S.logKey;
+let noReads=0;
+window.__noReading=()=>noReads>0||$("btnUploadOpen").disabled;
+const noRead=async f=>{ noReads++; try{ await f(); }finally{ noReads--; } };
+const noCalm=()=>{ if(hdrMode==="done") hdrSync(); };
+[["btnEmailDd","Email"],["btnDlDd","Download"],["btnViewPO","Preview"],["btnSku","Find SKU"]].forEach(([id,t])=>{ $(id).title=t; $(id).ariaLabel=t; });
 let noEditing=false, noSnap="", noAgain=false;
-window.__noNew=()=>{ noEditing=false; $("btnClear").click(); noPaint(); };
-window.__noOpen=x=>{ try{ noEditing=false; status("inStatus","",""); rebuildFromLog(x); S.openedNote=`Opened ${T(x[2])} ${T(x[3])?"PO "+T(x[3]).replace(/^'/,""):""}.`; renderChecks();
+window.__noNew=()=>{ noEditing=false; noCalm(); $("btnClear").click(); noPaint(); };
+window.__noOpen=x=>{ try{ noEditing=false; noCalm(); status("inStatus","",""); rebuildFromLog(x); S.openedNote=`Opened ${T(x[2])} ${T(x[3])?"PO "+T(x[3]).replace(/^'/,""):""}.`; renderChecks();
   S.savedFp=noFp(); noTouched=false; const mine=S.logKey;
   setTimeout(()=>{ if(!noTouched&&S.logKey===mine){ S.savedFp=noFp(); scheduleSave(); } },900);
   noPaint(); return true; }catch(e){ console.error(e); return false; } };
@@ -43,6 +48,8 @@ const noLocked=()=>!!S.logKey&&!noEditing;
 const noZone=".cols3,#lines,#btnAdd,#btnWhDd,#whPop";
 function noPaint(){
   const card=document.querySelector(".appCard"), lb=card.classList.contains("lbMode"), saved=!!S.logKey, lock=noLocked(), dirty=noDirty(), off=noOff();
+  if(!window.NO_READER) window.parent.NO_APP.openKey(S.logKey||"",saved||lb?null:[T(S.dwsSO)||(window.__noReading()?"Reading…":"New Order"),[T(S.customer),T(S.po)].filter(Boolean).join(" "),S.incoming||""]);
+  if(!window.NO_READER){ const n=window.parent.NO_APP.listOpen()?"Close":"Back"; if($("noList").title!==n){ $("noList").title=n; $("noList").ariaLabel=n; } $("noList").classList.toggle("back",n==="Back"); }
   const show=(id,on)=>{ const v=on&&!lb?"":"none"; if($(id).style.display!==v) $(id).style.display=v; };
   const t=lb?"Labels":[T(S.customer),T(S.po)?"PO "+T(S.po):T(S.dwsSO)].filter(Boolean).join(" ")||"New Order";
   if($("poTitle").textContent!==t){ $("poTitle").textContent=t; $("poTitle").title=t; }
@@ -50,9 +57,9 @@ function noPaint(){
   $("stBox").classList.toggle("calm",hdrMode==="sync"&&!/not synced|stopped|couldn't|is off/i.test(lastSync));
   card.classList.toggle("noRO",lock); card.classList.toggle("noOff",off);
   if(!noBusy){ show("noSave",dirty&&!lock); $("noSave").textContent=saved?"Save Changes":"Save Order"; }
-  show("btnUploadOpen",!saved); show("noCancel",saved&&lock);
+  show("noCancel",saved&&lock);
   $("noCancel").textContent=off?"Reopen Order":"Cancel Order"; $("noCancel").classList.toggle("bad",!off);
-  show("noEdit",saved&&!off); $("noEdit").textContent=lock?"Edit":dirty?"Discard":"Done";
+  show("noEdit",!off); $("noEdit").textContent=!saved?"Discard":lock?"Edit":dirty?"Discard":"Done"; $("noEdit").disabled=window.__noReading(); $("noEdit").classList.toggle("bad",!saved);
   $("btnClear").style.display=saved?"none":""; $("noDelete").style.display=saved?"":"none";
   document.querySelectorAll(noZone).forEach(z=>{ for(const n of [z,...z.querySelectorAll("input,select,button,label")]){
     if(n.classList.contains("soBtn")) continue;
@@ -64,7 +71,9 @@ setInterval(noPaint,300);
   if(!noLocked()||!(e.target instanceof Element)||!e.target.closest(noZone)||e.target.closest(".soBtn")) return;
   if(t==="keydown"&&(e.key==="Tab"||e.metaKey||e.ctrlKey)) return;
   e.stopImmediatePropagation(); if(["keydown","beforeinput","drop"].includes(t)) e.preventDefault(); },true));
+$("noList").onclick=()=>{ window.parent.location.hash="#/orders"; };
 $("noEdit").onclick=async()=>{
+  if(!S.logKey){ if(noDirty()&&!(await window.parent.NO_APP.confirm("Discard Order?","Discard",true,"","Keep Editing"))) return; window.__noNew(); window.parent.location.hash="#/orders"; return; }
   if(noLocked()){ noSnap=serialize(); noEditing=true; noPaint(); return; }
   if(noDirty()){ if(!(await window.parent.NO_APP.confirm("Discard Changes?","Discard",true,"","Keep Editing"))) return; restore(noSnap); render(true); scheduleSave(); }
   noEditing=false; noPaint(); };
@@ -148,6 +157,14 @@ $("soGen").onclick=async()=>{
   }catch(e){ console.error(e); soJob=null; noApp().toast("No Connection"); }
   finally{ soBusy=false; soPaint(); }
 };
+/* ---- web app: a new order starts from the New Order window ---- */
+const noStart=()=>{ window.__noNew(); status("inStatus","",""); };
+window.__noMarkets=t=>{ const az=parseAmazon(t); return az?["CA","US"].filter(k=>az[k].length):[]; };
+window.__noPdf=f=>{ noStart(); files=[f]; pasteMode=false; noRead(readPO); };
+window.__noPick=f=>{ noStart(); noRead(()=>readPicklist(f)); };
+window.__noPaste=async(text,sample,pick)=>{ const az=parseAmazon(text);
+  if(az){ const mks=["CA","US"].filter(k=>az[k].length); noStart(); loadAmazon(pick||mks[0],az[pick||mks[0]]); return null; }
+  noStart(); if(sample&&!nextSample) await loadCounter(); $("poText").value=text; $("chkSample").checked=sample; pasteMode=true; noRead(readPO); return null; };
 /* ---- web app: POs sent in by Grok Bot ---- */
 window.__noReadFile=async(file,incoming)=>{
   noEditing=false; $("btnClear").click(); S=blank(); files=[file]; pasteMode=false; await readPO();
