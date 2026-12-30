@@ -21,6 +21,7 @@ const h = (tag, props, ...kids) => {
 const ICONS = {
   po: "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM13 3v6h6M9 14h6M9 17h4",
   labels: "M4 6v12M7 6v12M11 6v12M13 6v12M17 6v12M20 6v12",
+  mail: "M4 6h16v12H4zM4 7l8 6 8-6", flask: "M10 4h4M10.5 4v6L5.5 19h13l-5-9V4M8 15h8", at: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM15.5 8.5v5c0 3 4.500 2.500 4.500-1.500a8 8 0 1 0-3 6.200", shield: "M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM9 12l2 2 4-4", tag: "M4 12V4h8l8 8-8 8zM8 8v.01", key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12l8-8M16 7l3 3", chip: "M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3", bot: "M5 9h14v10H5zM12 5v4M12 4v.01M9 13v1M15 13v1", bolt: "M13 3L5 14h6l-1 7 8-11h-6z", chev: "M9 6l6 6-6 6", copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
   orders: "M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 3h6v3H9zM9 11h6M9 15h4",
   box: "M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10",
@@ -43,12 +44,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const todayVan = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const day = (s) => (s ? new Date(s + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 const pill = (s) => h("span", { class: "pill " + s }, s);
-function confirmBox(title, yes, danger) {
+function confirmBox(title, yes, danger, text) {
   return new Promise((res) => {
     const done = (v) => { wrap.remove(); document.removeEventListener("keydown", esc); res(v); };
     const esc = (e) => e.key === "Escape" && done(false);
     const wrap = h("div", { class: "scrim", onclick: (e) => e.target === wrap && done(false) },
-      h("div", { class: "dialog", role: "dialog", "aria-modal": "true" }, h("h3", null, title),
+      h("div", { class: "dialog", role: "dialog", "aria-modal": "true" }, h("h3", null, title), text && h("p", null, text),
         h("div", null, h("button", { type: "button", onclick: () => done(false) }, "Cancel"), h("button", { type: "button", class: danger ? "danger" : "primary", onclick: () => done(true) }, yes))));
     document.body.append(wrap); document.addEventListener("keydown", esc); wrap.querySelector("button").focus();
   });
@@ -98,7 +99,7 @@ async function allRows(book, tab, cols) {
 }
 
 /* what the NakedOrders screens use from the app around them */
-window.NO_APP = { toast: (t) => toast(t), leave: () => leave(),
+window.NO_APP = { toast: (t) => toast(t), leave: () => leave(), confirm: (...a) => confirmBox(...a), incomingDone: (id) => closeIncoming(id, "done"),
   sb, api,
   changed() { if (current === "orders") showOrders(true); },
   // ask the server to send a queued email; if it can't be reached, say so instead of leaving it waiting
@@ -175,7 +176,7 @@ function leave() {
     if (choice === "discard") { w.__noNew(); return true; }
     if (choice !== "save") return false;
     const res = await w.__noSave();
-    toast(res === "ok" ? "Saved" : res === "need" ? "Add a Customer and PO # or SO # First" : "Couldn't Save");
+    if (res !== "stay") toast(res === "ok" ? "Saved" : res === "need" ? "Add a Customer and PO # or SO # First" : "Couldn't Save");
     return res === "ok";
   })().finally(() => (asking = null)));
 }
@@ -223,6 +224,64 @@ async function openOrder(rowNo) {
 function newOrder() {
   location.hash = "#/po";
   whenReady((w) => w.__noNew());
+}
+
+/* ---------- POs sent in by Grok Bot ---------- */
+let incoming = [], reader = null, readBusy = false;
+async function closeIncoming(id, status) {
+  const row = incoming.find((r) => r.id === id);
+  await sb.from("incoming_pos").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
+  if (row) await sb.storage.from("pdfs").remove([row.path]);
+  await loadIncoming(); redraw?.();
+}
+async function loadIncoming() {
+  const r = await sb.from("incoming_pos").select("id,name,path,status,note,tries,created_at,updated_at").in("status", ["new", "reading", "review"]).order("created_at").limit(100);
+  if (!r.error) incoming = r.data;
+}
+async function incomingFile(row) {
+  const r = await sb.storage.from("pdfs").download(row.path);
+  if (r.error) throw new Error("Couldn't Open the PDF");
+  return new File([r.data], row.name, { type: "application/pdf" });
+}
+// a second, hidden copy of the order screen reads each PDF, so the order being worked on is never touched
+async function readIncoming() {
+  if (readBusy || document.hidden || !main?.isConnected) return;
+  readBusy = true;
+  try {
+    await loadIncoming();
+    for (;;) {
+      const old = Date.now() - 6 * 60000;
+      const row = incoming.find((r) => r.status === "new" || (r.status === "reading" && new Date(r.updated_at).getTime() < old));
+      if (!row) break;
+      const set = (v) => sb.from("incoming_pos").update({ ...v, updated_at: new Date().toISOString() }).eq("id", row.id);
+      // take it, so another open window doesn't read the same PDF
+      const claim = await set({ status: "reading", tries: row.tries + 1 }).eq("status", row.status).eq("updated_at", row.updated_at).select("id");
+      if (claim.error || !claim.data?.length) { await loadIncoming(); if (incoming.some((r) => r.id === row.id && r.status === "new" && r.updated_at === row.updated_at)) break; continue; }
+      await loadIncoming(); redraw?.();
+      let out;
+      try {
+        if (!reader) { reader = h("iframe", { src: "no/?reader", title: "Reader", class: "reader", tabindex: "-1", "aria-hidden": "true" }); document.body.append(reader); }
+        for (let i = 0; i < 150 && !reader.contentWindow?.__noReady?.(); i++) await sleep(200);
+        out = await Promise.race([reader.contentWindow.__noDraft(await incomingFile(row), row.id), sleep(5 * 60000).then(() => ({ ok: false, why: "Took Too Long" }))]);
+      } catch (e) { out = { ok: false, why: e.message || "Couldn't Read" }; }
+      if (out.ok) { await closeIncoming(row.id, "done"); toast(`New PO · ${out.customer} ${out.po}`); if (current === "orders") await showOrders(true); }
+      else await set({ status: out.look || row.tries >= 1 ? "review" : "new", note: out.look ? [out.why, out.customer, out.po].filter(Boolean).join(" · ") : out.why });
+      if (out.why === "Took Too Long") { reader.remove(); reader = null; }
+      await loadIncoming(); redraw?.();
+    }
+  } catch (e) { console.warn(e); }
+  readBusy = false;
+}
+async function openIncoming(row) {
+  if (row.status !== "review") return toast("Still Reading");
+  location.hash = "#/po";
+  try {
+    const file = await incomingFile(row);
+    await whenReady(async (w) => { const r = await w.__noReadFile(file, row.id); if (!r.ok) toast(r.why); });
+  } catch (e) { toast(e.message); }
+}
+async function removeIncoming(row) {
+  if (await confirmBox("Delete PO?", "Delete", true)) { await closeIncoming(row.id, "dismissed"); toast("Deleted"); }
 }
 
 /* ---------- list pages ---------- */
@@ -278,7 +337,8 @@ const COLS = [["SO #", "so", "c-so strong"], ["PO #", "po", "c-po"], ["Customer"
 let orders = [], query = "", listFilter = store.get("filter", { tab: "All", customer: "", sort: "at", dir: -1 }), redraw = null;
 async function loadOrders() {
   const cols = "row_no," + Array.from({ length: 16 }, (_, i) => `c${i}:cells->>${i}`).join(",");
-  orders = ordersFrom((await allRows("legend", "NakedOrders Log", cols)).filter((r) => r.row_no > 1));
+  const [rows] = await Promise.all([allRows("legend", "NakedOrders Log", cols), loadIncoming()]);
+  orders = ordersFrom(rows.filter((r) => r.row_no > 1));
 }
 async function showOrders(quiet) {
   if (quiet) { try { await loadOrders(); redraw?.(); } catch { /* next time */ } return; }
@@ -301,13 +361,18 @@ async function showOrders(quiet) {
     const on = tabs.find((b) => b.classList.contains("on"));
     marker.style.width = on.offsetWidth + "px"; marker.style.transform = `translateX(${on.offsetLeft}px)`;
     const q = query.trim().toLowerCase();
+    const waiting = pick.value ? [] : incoming.filter((r) => ["All", "Draft"].includes(listFilter.tab) && (!q || (r.name + " " + r.note).toLowerCase().includes(q)));
     const list = orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && (!pick.value || o.customer === pick.value) &&
       (!q || [o.so, o.po, o.customer, o.warehouse, o.text].join(" ").toLowerCase().includes(q)));
     const k = listFilter.sort;
     list.sort((a, b) => (k === "total" ? (a.total || 0) - (b.total || 0) : String(a[k] ?? "").localeCompare(String(b[k] ?? ""), undefined, { numeric: true })) * listFilter.dir || b.row - a.row);
-    box.replaceChildren(list.length ? h("table", null,
+    box.replaceChildren(list.length || waiting.length ? h("table", null,
       h("thead", null, h("tr", null, COLS.map(([n, key, c]) => h("th", { class: c.includes("num") ? "num" : "", onclick: () => { if (key === "more") return; listFilter.dir = listFilter.sort === key ? -listFilter.dir : 1; listFilter.sort = key; draw(); } }, n + (listFilter.sort === key ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))))),
-      h("tbody", null, list.map((o) => h("tr", { tabindex: "0", onclick: () => openOrder(o.row), onkeydown: (e) => e.key === "Enter" && openOrder(o.row) },
+      h("tbody", null, waiting.map((r) => h("tr", { tabindex: "0", class: "waiting", onclick: () => openIncoming(r), onkeydown: (e) => e.key === "Enter" && openIncoming(r) },
+        h("td", { class: "c-so" }, "—"), h("td", { class: "c-po", colspan: "5", title: r.name }, r.name + (r.status === "review" && r.note && r.note !== "Needs Review" ? " · " + r.note : "")),
+        h("td", { class: "c-status" }, h("span", { class: "pill " + (r.status === "review" ? "Review" : "Draft") }, r.status === "review" ? "Needs Review" : "Reading…")),
+        h("td", { class: "c-more" }, iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, [{ label: "Delete", icon: "trash", danger: true, run: () => removeIncoming(r) }]); })))),
+        list.map((o) => h("tr", { tabindex: "0", onclick: () => openOrder(o.row), onkeydown: (e) => e.key === "Enter" && openOrder(o.row) },
         COLS.map(([, key, c]) => h("td", { class: c },
           key === "status" ? pill(o.status) : key === "total" ? money(o.total) : key === "ship_date" ? day(o.ship_date) :
           key === "more" ? iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, [{ label: "Delete", icon: "trash", danger: true, run: () => removeOrder(o) }]); }) : o[key] || "—")))))) : h("div", { class: "empty" }, "—"));
@@ -333,11 +398,13 @@ async function removeOrder(o) {
 
 /* ---------- settings ---------- */
 const MAIL_KEYS = { test: "Test mode", testEmail: "Test email", allowed: "Allowed recipients", sender: "Sender name" };
+const MODEL_NAMES = { "claude-haiku-5-5": "Haiku 5.5", "claude-sonnet-5-6": "Sonnet 5.6" };
+const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "Just Now" : m < 60 ? m + " Min Ago" : m < 1440 ? Math.round(m / 60) + " Hr Ago" : day(new Date(iso).toLocaleDateString("en-CA")); };
 async function showSettings() {
   const page = current;
   view.replaceChildren(topBar("Settings"), h("div", { class: "page" }));
-  let s = {}, rows = [];
-  try { [s, rows] = await Promise.all([api({ action: "settings" }), allRows("legend", "NO Settings")]); if (s.error) throw s; } catch { toast("Couldn't Load"); return; }
+  let s = {}, g = {}, rows = [];
+  try { [s, g, rows] = await Promise.all([api({ action: "settings" }), api({ action: "grok_settings" }), allRows("legend", "NO Settings")]); if (s.error) throw s; if (g.error) throw g; } catch { toast("Couldn't Load"); return; }
   if (current !== page) return;
   const map = Object.fromEntries(rows.map((r) => [T(r.cells[0]), r]));
   const val = (k) => T(map[MAIL_KEYS[k]]?.cells[1]);
@@ -353,56 +420,112 @@ async function showSettings() {
     return b;
   };
   const call = async (body) => { const r = await api(body); if (r.error) throw new Error(r.message || "Didn't Work"); return r; };
-  const input = (type, value, ph) => { const el = h("input", { type, autocomplete: "off", spellcheck: "false", placeholder: ph || "" }); el.value = value || ""; return el; };
+  const input = (type, value, ph) => { const el = h("input", { type, autocomplete: type === "password" ? "new-password" : "off", spellcheck: "false", placeholder: ph || "" }); el.value = value || ""; return el; };
   const lab = (text, el) => h("label", null, text, el);
-  const card = (title, ...kids) => h("section", { class: "card sec" }, h("h3", null, title), h("div", { class: "stack tight" }, kids));
   const actions = (...b) => h("div", { class: "actions" }, b);
+  const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast("Copied"); return true; } catch { return false; } };
+
+  /* a row shows its name and status; clicking it opens the details under it, one at a time */
+  const all = [];
+  const row = (ic, color, name, status, ...body) => {
+    const value = h("span", { class: "val" }, status());
+    const inner = h("div", { class: "fold" }, h("div", { class: "foldin" }, h("div", { class: "stack tight" }, body)));
+    inner.inert = true;
+    const head = h("button", { type: "button", class: "srow", "aria-expanded": "false" }, h("i", { class: "tile " + color }, icon(ic)), h("span", { class: "name" }, name), value, icon("chev"));
+    const el = h("div", { class: "sitem" }, head, inner);
+    const set = (on) => { el.classList.toggle("open", on); head.setAttribute("aria-expanded", String(on)); inner.inert = !on; };
+    head.onclick = () => { const on = !el.classList.contains("open"); all.forEach((x) => x.set(false)); set(on); };
+    const it = { el, set, refresh: () => (value.textContent = status()) };
+    all.push(it);
+    return it;
+  };
+  const group = (title, ...items) => h("section", { class: "sgroup" }, h("h3", null, title), h("div", { class: "card slist" }, items));
 
   /* email script */
   const url = input("url", s.scriptUrl);
-  const saveUrl = async () => { await call({ action: "save", scriptUrl: url.value }); };
+  const saveUrl = async () => { await call({ action: "save", scriptUrl: url.value }); s.scriptUrl = url.value.trim(); script.refresh(); };
   const copyScript = act("Copy Script", "Copying…", async () => {
     const [tpl, sec] = await Promise.all([fetch("mailer.txt").then((r) => { if (!r.ok) throw new Error("Couldn't Copy"); return r.text(); }), call({ action: "script_secret" })]);
     const code = tpl.replace("__SECRET__", sec.secret);
-    try { await navigator.clipboard.writeText(code); toast("Copied"); }
-    catch { const a = h("a", { href: URL.createObjectURL(new Blob([code], { type: "text/plain" })), download: "NakedOrders-Mailer.gs" }); a.click(); toast("Downloaded"); }
+    if (!(await copy(code))) { const a = h("a", { href: URL.createObjectURL(new Blob([code], { type: "text/plain" })), download: "NakedOrders-Mailer.gs" }); a.click(); toast("Downloaded"); }
   });
-  const testScript = act("Test", "Testing…", async () => { await saveUrl(); const r = await call({ action: "script_test" }); toast("Connected · " + r.account + " · " + String(r.version || "").split(" ")[0]); });
+  const script = row("mail", "blue", "Email Script", () => (s.scriptUrl ? "Added" : "Not Set"), lab("Web App Link", url), actions(copyScript,
+    act("Test", "Testing…", async () => { await saveUrl(); const r = await call({ action: "script_test" }); toast("Connected · " + r.account + " · " + String(r.version || "").split(" ")[0]); }),
+    act("Save", "Saving…", async () => { await saveUrl(); toast("Saved"); }, "primary")));
+
+  /* email rules */
+  const saveRule = async (k, v) => {
+    const r = map[MAIL_KEYS[k]];
+    if (!r) throw new Error("Not Saved");
+    const cells = [r.cells[0], v, r.cells[2] || ""];
+    must(await sb.from("sheet_rows").update({ cells }).eq("book", "legend").eq("tab", "NO Settings").eq("row_no", r.row_no)); r.cells = cells;
+  };
+  const rule = (ic, color, name, k, el, status) => {
+    el.value = val(k);
+    const it = row(ic, color, name, status || (() => val(k) || "Not Set"), lab(name, el), actions(act("Save", "Saving…", async () => { await saveRule(k, el.value.trim()); it.refresh(); toast("Saved"); }, "primary")));
+    return it;
+  };
+  const testMode = h("input", { type: "checkbox", class: "switch", "aria-label": "Test Mode" }); testMode.checked = val("test").toUpperCase() !== "FALSE";
+  testMode.onchange = async () => {
+    const on = testMode.checked;
+    if (!on && !(await confirmBox("Turn Off Test Mode?", "Turn Off", true, "Emails will go to the real recipients, and orders will be logged to SALES NSI."))) { testMode.checked = true; return; }
+    testMode.disabled = true;
+    try { await saveRule("test", on ? "TRUE" : "FALSE"); toast(on ? "Test Mode On" : "Test Mode Off"); } catch { testMode.checked = !on; toast("Not Saved"); }
+    testMode.disabled = false;
+  };
+  const testRow = h("div", { class: "sitem" }, h("label", { class: "srow" }, h("i", { class: "tile orange" }, icon("flask")), h("span", { class: "name" }, "Test Mode"), testMode));
+  const count = (v) => v.split(/[,;\n]/).filter((x) => x.trim()).length;
+  const testEmail = rule("at", "orange", "Test Email", "testEmail", input("email"));
+  const allowed = rule("shield", "green", "Recipients", "allowed", h("textarea", { spellcheck: "false" }), () => count(val("allowed")) + " Allowed");
+  const sender = rule("tag", "gray", "Sender Name", "sender", input("text"));
 
   /* claude */
   const keyIn = input("password", "", s.keyEnd ? "•••• " + s.keyEnd : "");
-  keyIn.setAttribute("autocomplete", "new-password");
-  const model = h("select", null, h("option", { value: "claude-haiku-5-5" }, "Haiku 5.5"), h("option", { value: "claude-sonnet-5-6" }, "Sonnet 5.6"));
-  model.value = s.model;
   const saveKey = async () => {
-    const body = { action: "save", model: model.value };
-    if (keyIn.value.trim()) body.apiKey = keyIn.value.trim();
-    await call(body);
-    if (body.apiKey) { keyIn.placeholder = "•••• " + body.apiKey.slice(-4); keyIn.value = ""; }
+    const key = keyIn.value.trim(); if (!key) return;
+    await call({ action: "save", apiKey: key }); s.keyEnd = key.slice(-4); keyIn.placeholder = "•••• " + s.keyEnd; keyIn.value = ""; claude.refresh();
   };
+  const claude = row("key", "purple", "Claude API", () => (s.keyEnd ? "•••• " + s.keyEnd : "Not Set"), lab("API Key", keyIn), actions(
+    act("Test", "Testing…", async () => { await saveKey(); await call({ action: "key_test" }); toast("Connected"); }),
+    act("Save", "Saving…", async () => { await saveKey(); toast("Saved"); }, "primary")));
+  const model = h("select", null, Object.entries(MODEL_NAMES).map(([v, n]) => h("option", { value: v }, n))); model.value = s.model;
+  const modelRow = row("chip", "purple", "Model", () => MODEL_NAMES[s.model] || s.model, lab("Model", model), actions(act("Save", "Saving…", async () => { await call({ action: "save", model: model.value }); s.model = model.value; modelRow.refresh(); toast("Saved"); }, "primary")));
 
-  /* email rules */
-  const testMode = h("input", { type: "checkbox", class: "switch" }); testMode.checked = val("test").toUpperCase() !== "FALSE";
-  const testEmail = input("email", val("testEmail"));
-  const allowed = h("textarea", { spellcheck: "false" }); allowed.value = val("allowed");
-  const sender = input("text", val("sender"));
-  const saveRules = async () => {
-    const values = { test: testMode.checked ? "TRUE" : "FALSE", testEmail: testEmail.value.trim(), allowed: allowed.value.trim(), sender: sender.value.trim() };
-    for (const [k, v] of Object.entries(values)) {
-      const row = map[MAIL_KEYS[k]];
-      if (row) { const cells = [row.cells[0], v, row.cells[2] || ""]; must(await sb.from("sheet_rows").update({ cells }).eq("book", "legend").eq("tab", "NO Settings").eq("row_no", row.row_no)); row.cells = cells; }
-    }
-    toast("Saved");
+  /* grok bot */
+  const field = (name, get, secret) => {
+    const show = () => (secret ? "•".repeat(12) + get().slice(-4) : get());
+    const text = h("span", { class: "cval" }, show());
+    const b = h("button", { type: "button", class: "crow", title: "Copy", onclick: async () => { if (!(await copy(get()))) toast("Couldn't Copy"); } }, h("span", { class: "clab" }, name), text, icon("copy"));
+    b.refresh = () => (text.textContent = show());
+    return b;
   };
+  const keyField = field("Header Value", () => g.key, true);
+  const connector = row("bot", "gray", "Grok Connector", () => (g.seen ? "Used " + ago(g.seen) : "Not Used Yet"),
+    h("div", { class: "copies" }, field("Name", () => "NakedOrders"), field("Server URL", () => g.url), field("Header Key", () => "X-NakedOrders-Key"), keyField),
+    actions(act("New Key", "Changing…", async () => { if (!(await confirmBox("Change Key?", "Change", true, "Grok Bot stops working until you paste the new key into its connector."))) return; g.key = (await call({ action: "grok_new_key" })).key; g.seen = ""; keyField.refresh(); connector.refresh(); toast("Changed"); }),
+      act("Copy Instructions", "Copying…", async () => { const t = await fetch("grok.txt").then((r) => { if (!r.ok) throw new Error("Couldn't Copy"); return r.text(); }); if (!(await copy(t))) throw new Error("Couldn't Copy"); }, "primary")));
+  const hook = input("url", g.hook), hookKey = input("password", "", g.hookKeyEnd ? "•••• " + g.hookKeyEnd : "");
+  const saveHook = async () => {
+    const key = hookKey.value.trim(), link = hook.value.trim();
+    await call({ action: "grok_save", hook: link, hookKey: key });
+    g.hook = link; if (!link) g.hookKeyEnd = ""; else if (key) g.hookKeyEnd = key.slice(-4);
+    hookKey.value = ""; hookKey.placeholder = g.hookKeyEnd ? "•••• " + g.hookKeyEnd : ""; soRow.refresh();
+  };
+  const soRow = row("bolt", "blue", "Generate SO#", () => (g.hook && g.hookKeyEnd ? "Added" : "Not Set"), lab("Webhook Link", hook), lab("Webhook Key", hookKey), actions(
+    act("Test", "Testing…", async () => {
+      await saveHook(); const before = g.seen; await call({ action: "grok_test" }); toast("Grok Bot Started");
+      // the test is complete once the bot calls back through the connector
+      for (let i = 0; i < 36 && main?.isConnected && current === "settings"; i++) { await sleep(5000); const n = await api({ action: "grok_settings" }).catch(() => ({})); if (n.seen && n.seen !== before) { g.seen = n.seen; connector.refresh(); toast("Grok Bot Connected"); return; } }
+      if (current === "settings") toast("Grok Bot Hasn't Answered");
+    }),
+    act("Save", "Saving…", async () => { await saveHook(); toast("Saved"); }, "primary")));
 
-  view.replaceChildren(topBar("Settings", h("button", { type: "button", class: "mobonly", onclick: signOut }, "Sign Out")),
-    h("div", { class: "page settings" },
-      card("Email Script", lab("Web App Link", url), actions(copyScript, testScript, act("Save", "Saving…", async () => { await saveUrl(); toast("Saved"); }, "primary"))),
-      card("Claude API", lab("API Key", keyIn), lab("Model", model), actions(
-        act("Test", "Testing…", async () => { await saveKey(); await call({ action: "key_test" }); toast("Connected"); }),
-        act("Save", "Saving…", async () => { await saveKey(); toast("Saved"); }, "primary"))),
-      card("Email Rules", h("label", { class: "row" }, h("span", null, "Test Mode"), testMode), lab("Test Email", testEmail), lab("Allowed Recipients", allowed), lab("Sender Name", sender),
-        actions(act("Save", "Saving…", saveRules, "primary")))));
+  const out = h("div", { class: "sitem" }, h("button", { type: "button", class: "srow", onclick: signOut }, h("i", { class: "tile red" }, icon("out")), h("span", { class: "name" }, "Sign Out")));
+  view.replaceChildren(topBar("Settings"), h("div", { class: "page settings" },
+    group("Email", script.el, testRow, testEmail.el, allowed.el, sender.el),
+    group("AI", claude.el, modelRow.el),
+    group("Automation", connector.el, soRow.el),
+    group("Account", out)));
 }
 
 /* ---------- start ---------- */
@@ -414,7 +537,7 @@ function start() {
   if (started) return; started = true;
   window.addEventListener("hashchange", route);
   const refresh = () => { if (!document.hidden && main?.isConnected && current === "orders") showOrders(true); };
-  setInterval(refresh, 60000); window.addEventListener("focus", refresh);
+  setInterval(refresh, 60000); setInterval(readIncoming, 20000); setTimeout(readIncoming, 3000); window.addEventListener("focus", refresh);
 }
 sb.auth.getSession().then(({ data }) => (data.session ? start() : showLogin()));
 })();

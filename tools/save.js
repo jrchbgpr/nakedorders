@@ -21,14 +21,20 @@ window.__noSave=async()=>{
     const r=await mcp.callTool(GS,"get_values",{spreadsheetId:NSI_ID,range:`'${LOG_TAB}'!A2:Q4000`},{cache:false});
     const rows=(r.payload&&r.payload.values)||[]; const want=[S.logKey,logKeyOf(S.customer,S.po,S.dwsSO)].filter(Boolean);
     for(const k of want){ const hit=[...rows].reverse().find(x=>logKeyOf(x[2],x[3],x[4])===k);
-      if(hit){ const before=T(hit[1]).split(/\s*→\s*/).filter(v=>v&&!/removed from recent/i.test(v)); S.steps=[...new Set([...before,...S.steps])]; S.logKey=k; break; } }
+      if(hit){ const fresh=!S.logKey;
+        if(fresh&&S.incoming&&!/removed from recent/i.test(T(hit[1]))){ if(window.NO_READER) return "stay"; if(!(await window.parent.NO_APP.confirm("Replace Order?","Replace",true,`PO ${S.po} is already in Orders${T(hit[4])?" as "+T(hit[4]).replace(/^'/,""):""}. Saving replaces its details.`))) return "stay"; }
+        const before=T(hit[1]).split(/\s*→\s*/).filter(v=>v&&!/removed from recent/i.test(v)); S.steps=[...new Set([...before,...S.steps])]; S.logKey=k;
+        if(!T(S.dwsSO)&&T(hit[4])){ let was={}; try{ was=JSON.parse(hit[16]||"{}"); }catch(e){} if(fresh||(was.soLocked&&!S.soFree)){ S.dwsSO=T(hit[4]).replace(/^'/,""); S.soLocked=!!was.soLocked; render(false); } }
+        break; } }
     logNote=""; await writeLog();
-    return !logNote&&S.logKey?"ok":"fail";
+    if(logNote||!S.logKey) return "fail";
+    if(S.incoming&&!window.NO_READER){ const id=S.incoming; S.incoming=""; window.parent.NO_APP.incomingDone(id); }
+    return "ok";
   }catch(e){ console.error(e); return "fail"; }
 };
 $("noSave").onclick=async()=>{ const b=$("noSave"); noBusy=true; b.disabled=true; b.textContent="Saving…";
   const res=await window.__noSave(); noBusy=false; b.disabled=false;
-  window.parent.NO_APP.toast(res==="ok"?"Saved":res==="need"?"Add a Customer and PO # or SO # First":"Couldn't Save"); };
+  if(res!=="stay") window.parent.NO_APP.toast(res==="ok"?"Saved":res==="need"?"Add a Customer and PO # or SO # First":"Couldn't Save"); };
 setInterval(()=>{ const b=$("noSave"); if(noBusy) return;
   const show=noDirty()&&!document.querySelector(".appCard").classList.contains("lbMode");
   b.style.display=show?"":"none"; b.textContent=S.logKey?"Save Changes":"Save Order"; },300);
@@ -37,3 +43,80 @@ document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closes
   e.preventDefault(); e.stopImmediatePropagation();
   window.parent.NO_APP.leave().then(ok=>{ if(ok){ noPass=true; t.click(); noPass=false; } }); },true);
 window.addEventListener("beforeunload",e=>{ if(noDirty()){ e.preventDefault(); e.returnValue=""; } });
+/* ---- web app: SO # from inFlow ---- */
+const noApp=()=>window.parent.NO_APP;
+const noIc=d=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+{ const f=$("fSO"), w=el("div",{className:"soWrap",id:"soWrap"}); f.replaceWith(w);
+  w.append(f, el("button",{type:"button",className:"soBtn",id:"soEdit",title:"Edit SO #",ariaLabel:"Edit SO #",hidden:true,innerHTML:noIc("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")}),
+    el("button",{type:"button",className:"soBtn",id:"soGen",title:"Generate SO#",ariaLabel:"Generate SO#",hidden:true,innerHTML:noIc("M12 4v10M8 10.5l4 4 4-4M5 19h14")})); }
+let soJob=null, soBusy=false, soPolling=false, soToldFor="";
+const soWaiting=()=>!!(S.soJob && !T(S.dwsSO) && (!soJob || soJob.id!==S.soJob || soJob.status==="queued" || soJob.status==="working"));
+function soPaint(){
+  const f=$("fSO"), g=$("soGen"), e=$("soEdit"), locked=!!(S.soLocked&&T(S.dwsSO)), wait=soBusy||soWaiting(), failed=!wait&&!T(S.dwsSO)&&soJob&&soJob.id===S.soJob&&soJob.status==="error";
+  f.readOnly=locked||wait; f.classList.toggle("soLocked",locked); f.placeholder=wait?"Generating…":"SO-000000";
+  e.hidden=!locked;
+  g.hidden=!!T(S.dwsSO)||S.source!=="po"||!(S.lines.length||wait);
+  g.classList.toggle("busy",wait); g.classList.toggle("bad",!!failed);
+  const tip=wait?"Stop Waiting":failed?(soJob.message||"Didn't Finish"):"Generate SO#"; if(g.title!==tip){ g.title=tip; g.ariaLabel=tip; }
+  for(const id of ["mSO","dwsSO"]){ const n=$(id); if(n) n.readOnly=locked; }
+}
+async function soPoll(){
+  if(soPolling||!S.soJob||T(S.dwsSO)||(soJob&&soJob.id===S.soJob&&soJob.status==="error"&&soToldFor===S.soJob&&Date.now()-soJob.checked<30000)) return;
+  soPolling=true; const id=S.soJob;
+  try{
+    const r=await noApp().sb.from("import_jobs").select("id,status,so,message,updated_at").eq("id",id).maybeSingle();
+    if(r.error||S.soJob!==id) return;
+    if(!r.data){ if(!soBusy) soJob={id,status:"error",message:"Didn't Start",checked:Date.now()}; return; }
+    const j={...r.data,checked:Date.now()}, quiet=Date.now()-new Date(j.updated_at).getTime();
+    if(j.status==="queued"&&quiet>10*60000){ j.status="error"; j.message="Grok Bot hasn't started"; }
+    if(j.status==="working"&&quiet>45*60000){ j.status="error"; j.message="Grok Bot didn't answer. Check inFlow"; }
+    soJob=j;
+    if(j.status==="done"&&!T(S.dwsSO)){
+      const clean=!noDirty();
+      S.dwsSO=j.so; S.soLocked=true; S.soFree=false; render(false);
+      if(clean) S.savedFp=noFp();   // the server already saved the SO # on the order
+      scheduleSave(); noApp().toast(`${j.so} Added`);
+    } else if(j.status==="error"&&soToldFor!==id){ soToldFor=id; if(j.message!=="Stopped") noApp().toast(j.message||"Didn't Finish"); }
+  }catch(e){ console.warn(e); } finally{ soPolling=false; soPaint(); }
+}
+setInterval(soPaint,300);
+if(!window.NO_READER) setInterval(()=>{ if(!document.hidden) soPoll(); },4000);
+$("soEdit").onclick=async()=>{ const was=S.dwsSO;
+  if(!(await noApp().confirm("Edit SO #?","Proceed",false,`If you change ${was}, it might not match the inFlow records.`))||S.dwsSO!==was) return;
+  S.soLocked=false; S.soFree=true; soPaint(); scheduleSave(); $("fSO").focus(); };
+$("soGen").onclick=async()=>{
+  if(soBusy) return;
+  if(soWaiting()){ const id=S.soJob; if(await noApp().confirm("Stop Waiting?","Stop",true,"Grok Bot may have already imported this order. Check inFlow before you try again.")){ await noApp().api({action:"stop_so",id}).catch(()=>{}); soToldFor=id; if(soJob) soJob.checked=0; soJob={id,status:"error",message:"Stopped",checked:0}; soPaint(); } return; }
+  if(!T(S.customer)||!T(S.po)) return noApp().toast("Add a Customer and PO # First");
+  renderChecks(); if($("btnInflow").disabled) return noApp().toast(S.revised?"Already in inFlow":"Finish the Fix Items in Notes First");
+  const again=soJob&&soJob.id===S.soJob&&soJob.status==="error";
+  if(!(await noApp().confirm(again?"Try Again?":"Generate SO#?",again?"Try Again":"Generate",false,again?`${soJob.message||"The last try didn't finish"}. Check that PO ${S.po} isn't already in inFlow.`:`Grok Bot will import PO ${S.po} into inFlow.`))) return;
+  soBusy=true; soPaint(); const old=S.soJob||"";
+  try{
+    const id=crypto.randomUUID(); S.soJob=id; S.soFree=false; soJob=null;
+    const saved=await window.__noSave();
+    if(saved!=="ok"){ S.soJob=old; if(saved!=="stay") noApp().toast("Couldn't Save"); return; }
+    if(T(S.dwsSO)) return noApp().toast(`Already ${S.dwsSO}`);   // saving found that the order already has its SO #
+    const lines=S.lines.map(l=>{ const k=lineCalc(l); return {sku:k.p?k.p.SKU:"",cases:k.cases,eaches:Math.round(k.ea||0)}; });
+    const r=await noApp().api({action:"generate_so",id,key:S.logKey,po:T(S.po),customer:T(S.customer),filename:`inFlow_${safe(S.customer)}_PO${safe(S.po)}.csv`,csv:toCSV([INFLOW_HEAD,...inflowRows()]),expected:{lines,total:poTotal(),ship_date:S.shipDate,invoice_date:S.invDate}});
+    if(r.error){ soJob={id,status:"error",message:r.message||"Didn't Start",checked:Date.now()}; soToldFor=id; noApp().toast(r.message||"Didn't Start"); }
+    else noApp().toast("Sent to Grok Bot");
+  }catch(e){ console.error(e); soJob=null; noApp().toast("No Connection"); }
+  finally{ soBusy=false; soPaint(); }
+};
+/* ---- web app: POs sent in by Grok Bot ---- */
+window.__noReadFile=async(file,incoming)=>{
+  $("btnClear").click(); S=blank(); files=[file]; pasteMode=false; await readPO();
+  if(!S.read) return {ok:false,why:T($("inStatus").textContent)||"Couldn't Read"};
+  S.incoming=incoming; return {ok:true};
+};
+// background reader: turns one PDF into a saved draft, or says why a person needs to look
+window.__noDraft=async(file,incoming)=>{
+  const r=await window.__noReadFile(file,incoming); if(!r.ok) return r;
+  if(!T(S.customer)||!T(S.po)||!S.lines.length) return {ok:false,look:true,why:"Needs Review"};
+  const q=await mcp.callTool(GS,"get_values",{spreadsheetId:NSI_ID,range:`'${LOG_TAB}'!A2:E4000`},{cache:false});
+  const po=T(S.po).toUpperCase();
+  if(((q.payload&&q.payload.values)||[]).some(x=>T(x[3]).replace(/^'/,"").toUpperCase()===po&&!/removed from recent/i.test(T(x[1])))) return {ok:false,look:true,why:"Possible Revision",po:S.po,customer:S.customer};
+  for(let i=0;i<40&&!S.pdf;i++) await new Promise(z=>setTimeout(z,500));
+  return (await window.__noSave())==="ok"?{ok:true,po:S.po,customer:S.customer}:{ok:false,why:"Couldn't Save"};
+};

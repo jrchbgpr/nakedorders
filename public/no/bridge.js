@@ -5,6 +5,7 @@
 const app = window.parent && window.parent !== window ? window.parent.NO_APP : null;
 if (!app) { location.replace("/"); return; }
 const sb = app.sb;
+const READER = window.NO_READER = /[?&]reader\b/.test(location.search);
 
 const err = (code, message) => Object.assign(new Error(message || code), { code });
 const ok = (r) => { if (r.error) throw err("server_unavailable", r.error.message); return r.data; };
@@ -86,6 +87,7 @@ const collectionOf = (path) => path.split("/")[0];
 const watchers = new Set();
 const db = {
   doc(path) {
+    if (READER && path === "work/current") { const none = { exists: false, data: () => undefined }; return { get: async () => none, set: async () => {}, delete: async () => {}, onSnapshot(cb) { setTimeout(() => cb(none), 0); return () => {}; } }; }
     return {
       async get() { const r = ok(await sb.from("docs").select("data").eq("path", path).maybeSingle()); return snapOf(r && r.data); },
       async set(obj) { ok(await sb.from("docs").upsert({ path, collection: collectionOf(path), data: JSON.parse(JSON.stringify(obj)) })); poke(path); },

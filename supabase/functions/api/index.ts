@@ -181,6 +181,54 @@ async function readPo(prompt: string, images: { media_type: string; data: string
   }
 }
 
+/* ---------- Grok Bot ---------- */
+const GROK_URL = Deno.env.get("SUPABASE_URL")! + "/functions/v1/grok";
+const newKey = () => "no_" + [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function grokKey() {
+  let k = await secret("grok_key");
+  if (!k) {
+    await db.from("secrets").upsert({ key: "grok_key", value: newKey() }, { onConflict: "key", ignoreDuplicates: true });
+    k = await secret("grok_key");
+  }
+  return k;
+}
+function hookUrl(v: string) {
+  let u: URL;
+  try { u = new URL(v); } catch { return ""; }
+  return u.protocol === "https:" && !u.username && !u.port && /\.[a-z]{2,}$/i.test(u.hostname) ? u.href : "";
+}
+// start the bot's routine; returns what went wrong, or "" when it accepted
+async function wakeBot(body: Record<string, unknown>): Promise<string> {
+  const url = await secret("grok_hook"), key = await secret("grok_hook_key");
+  if (!url || !key) return "Add Grok Bot's webhook in Settings";
+  try {
+    const r = await fetch(url, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    await r.body?.cancel();
+    if (r.ok) return "";
+    if (r.status === 401 || r.status === 403) return "Grok Bot didn't accept the webhook key";
+    if (r.status === 400) return "Grok Bot's routine is turned off";
+    return "Grok Bot's webhook returned an error (" + r.status + ")";
+  } catch {
+    return "Couldn't reach Grok Bot";
+  }
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function startImport(b: Record<string, unknown>) {
+  const id = T(b.id), order_key = T(b.key).slice(0, 200), po = T(b.po).slice(0, 80), customer = T(b.customer).slice(0, 120), csv = String(b.csv || "");
+  if (!UUID.test(id) || !order_key || !po || !customer || !csv.startsWith("OrderNumber,") || csv.length > 500000) return json({ error: "bad", message: "The order isn't complete" }, 400);
+  if (!(await secret("grok_hook")) || !(await secret("grok_hook_key"))) return json({ error: "no_hook", message: "Add Grok Bot's webhook in Settings" }, 400);
+  // an import that went quiet no longer blocks a new one
+  await db.from("import_jobs").update({ status: "error", message: "Grok Bot didn't answer", updated_at: new Date().toISOString() }).eq("order_key", order_key).in("status", ["queued", "working"]).lt("updated_at", new Date(Date.now() - 45 * 60000).toISOString());
+  const ins = await db.from("import_jobs").insert({ id, order_key, po, customer, csv, filename: T(b.filename).slice(0, 120) || "import.csv", expected: b.expected && typeof b.expected === "object" ? b.expected : {} });
+  if (ins.error) return json({ error: "busy", message: ins.error.code === "23505" ? "This order is already being imported" : "Couldn't start" }, 409);
+  const wrong = await wakeBot({ type: "import_sales_order", job_id: id, customer, po_number: po, message: "Import this order into inFlow and return its SO number. Start with get_import_job." });
+  if (wrong) {
+    await db.from("import_jobs").update({ status: "error", message: wrong, updated_at: new Date().toISOString() }).eq("id", id).eq("status", "queued");
+    return json({ error: "wake", message: wrong }, 502);
+  }
+  return json({ ok: true });
+}
+
 /* ---------- requests ---------- */
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -228,6 +276,34 @@ Deno.serve(async (req) => {
         const model = (await secret("model")) || MODELS[0];
         const res = await fetch("https://api.anthropic.com/v1/models/" + model, { headers: { "x-api-key": key, "anthropic-version": "2023-06-01" } });
         return res.ok ? json({ ok: true }) : json({ error: "api", message: res.status === 401 ? "Key not accepted" : "Couldn't reach Claude" }, 400);
+      }
+      case "grok_settings":
+        return json({ url: GROK_URL, key: await grokKey(), seen: await secret("grok_seen"), hook: await secret("grok_hook"), hookKeyEnd: (await secret("grok_hook_key")).slice(-4) });
+      case "grok_new_key": {
+        await setSecret("grok_key", newKey());
+        await setSecret("grok_seen", "");
+        return json({ key: await grokKey() });
+      }
+      case "grok_save": {
+        const raw = T(body.hook), url = raw ? hookUrl(raw) : "";
+        if (raw && !url) return json({ error: "bad_url", message: "That isn't a webhook link" }, 400);
+        const key = T(body.hookKey).replace(/^(Authorization:\s*)?Bearer\s+/i, "").slice(0, 400);
+        // a key is only ever sent to the link it was saved with
+        if (url !== (await secret("grok_hook")) && !key && url) return json({ error: "need_key", message: "Paste the webhook key too" }, 400);
+        await setSecret("grok_hook", url);
+        if (!url) await setSecret("grok_hook_key", ""); else if (key) await setSecret("grok_hook_key", key);
+        return json({ ok: true });
+      }
+      case "grok_test": {
+        const wrong = await wakeBot({ type: "test", job_id: "test", message: "Connection test from NakedOrders. Call get_import_job with job_id \"test\", then stop. Don't open inFlow." });
+        return wrong ? json({ error: "wake", message: wrong }, 502) : json({ ok: true });
+      }
+      case "generate_so":
+        return await startImport(body);
+      case "stop_so": {
+        const r = await db.from("import_jobs").update({ status: "error", message: "Stopped", updated_at: new Date().toISOString() }).eq("id", T(body.id)).in("status", ["queued", "working"]);
+        if (r.error) throw r.error;
+        return json({ ok: true });
       }
       default:
         return json({ error: "action" }, 400);
