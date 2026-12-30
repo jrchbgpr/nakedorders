@@ -298,8 +298,8 @@ async function removeIncoming(row) {
 function topBar(title, ...actions) { return h("div", { class: "top" }, h("h2", null, title), actions); }
 const searchBox = (value) => { const s = h("input", { class: "search", type: "search", placeholder: "Search", "aria-label": "Search" }); s.value = value || ""; return s; };
 async function showCatalog(title, tab, cols) {
-  const page = current, search = searchBox(), box = h("div", { class: "card table" });
-  view.replaceChildren(topBar(title, search), h("div", { class: "page" }, box));
+  const page = current, search = searchBox(), box = h("div", { class: "card table rowscroll" });
+  view.replaceChildren(h("div", { class: "opage free" }, topBar(title, search), box));
   let rows = [];
   try {
     const all = await allRows("db", tab);
@@ -425,11 +425,11 @@ async function showOrders(quiet) {
   if (quiet) { try { await loadOrders(); redraw?.(); } catch { /* next time */ } return; }
   const search = searchBox(query), marker = h("i");
   if (!TABS.includes(listFilter.tab)) listFilter.tab = "All";
-  const tabs = TABS.map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; draw(); } }, t));
+  const tabs = TABS.map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; box.scrollTop = 0; draw(); } }, t));
   const chips = FILTERS.map((f) => { const b = h("button", { type: "button", class: "chip", "aria-haspopup": "dialog", onclick: () => openFilter(b, f, draw) }, icon(f[2]), h("span")); return b; });
   const funnel = iconBtn("funnel", "Filter", () => openMenu(funnel, FILTERS.map((f) => ({ label: f[1] + (filterText(f[0]) ? " · " + filterText(f[0]) : ""), icon: f[2], run: () => openFilter(funnel, f, draw) }))), "funnel");
   const bar = h("div", { class: "pillbar" }, h("div", { class: "seg" }, marker, tabs), h("div", { class: "sep" }), h("div", { class: "chips" }, chips), funnel, search);
-  const head = h("div", { class: "heads" }), box = h("div", { class: "card orders" });
+  const box = h("div", { class: "card orders rowscroll" });
   const list = () => {
     const q = query.trim().toLowerCase(), k = listFilter.sort;
     return orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && passes(o) && (!q || [o.so, o.po, o.customer, o.warehouse, o.dc, o.text].join(" ").toLowerCase().includes(q)))
@@ -445,28 +445,28 @@ async function showOrders(quiet) {
     chips.forEach((b, i) => { const [k, name] = FILTERS[i], t = filterText(k); if (t) active++; b.classList.toggle("on", !!t); b.lastChild.textContent = t || name; b.title = t ? name + ": " + t : name; });
     funnel.classList.toggle("on", !!active);
     const show = phone.matches ? COLS_START : cols, q = query.trim().toLowerCase();
-    // the headers and the rows are two tables with the same column widths, so the headers can stay pinned with the pill
     const share = (k) => COLS[k][show.length > 8 ? 3 : 2], sum = show.reduce((n, k) => n + share(k), 0), least = show.reduce((n, k) => n + COLS[k][3], 52);
     const widths = () => !phone.matches && h("colgroup", null, show.map((k) => h("col", { style: `width:${(share(k) / sum * 95.5).toFixed(3)}%` })), h("col", { style: "width:4.5%" }));
-    const tight = show.length > 8; page.classList.toggle("tight", tight);
-    page.style.minWidth = phone.matches ? "" : Math.round(least * (tight ? 0.86 : 1)) + 48 + "px";
+    const tight = show.length > 8; box.classList.toggle("tight", tight);
+    const room = phone.matches ? "" : `min-width:${Math.round(least * (tight ? 0.86 : 1))}px`;
     const sort = (k) => { listFilter.dir = listFilter.sort === k ? -listFilter.dir : 1; listFilter.sort = k; draw(); };
     const gear = iconBtn("gear", "Columns", () => openColumns(gear, draw), "small");
-    const open = head.querySelector("table") && menuEl?.classList.contains("columns");
-    head.replaceChildren(h("table", null, widths(), h("thead", null, h("tr", null, show.map((k) => h("th", { class: COLS[k][1].includes("num") ? "num" : "", title: COLS[k][0], onclick: () => sort(k) }, COLS[k][0] + (listFilter.sort === k ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))), h("th", { class: "c-more" }, gear)))));
+    const open = menuEl?.classList.contains("columns"), at = box.scrollTop;
+    const heads = () => h("thead", null, h("tr", null, show.map((k) => h("th", { class: COLS[k][1].includes("num") ? "num" : "", title: COLS[k][0], onclick: () => sort(k) }, COLS[k][0] + (listFilter.sort === k ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))), h("th", { class: "c-more" }, gear)));
     if (open) menuEl.anchor = gear;
     const waiting = active ? [] : incoming.filter((r) => ["All", "Draft"].includes(listFilter.tab) && (!q || (r.name + " " + r.note).toLowerCase().includes(q))), rows = list();
     const cell = (o, k) => (k === "status" ? pill(o.status) : k === "total" ? money(o.total) || "—" : k.endsWith("_date") ? day(o[k]) || "—" : o[k] || "—");
-    box.replaceChildren(rows.length || waiting.length ? h("table", null, widths(), h("tbody", null,
+    box.replaceChildren(h("table", { style: room }, widths(), heads(), h("tbody", null, !rows.length && !waiting.length && h("tr", { class: "still" }, h("td", { colspan: String(show.length + 1) }, h("div", { class: "empty" }, "—"))),
       waiting.map((r) => h("tr", { tabindex: "0", class: "waiting", onclick: () => openIncoming(r), onkeydown: (e) => e.key === "Enter" && openIncoming(r) },
         h("td", { class: "c-wait", colspan: String(show.length) }, h("div", null, h("span", { title: r.name }, r.name + (r.status === "review" && r.note && r.note !== "Needs Review" ? " · " + r.note : "")), h("span", { class: "pill " + (r.status === "review" ? "Review" : "Draft") }, r.status === "review" ? "Needs Review" : "Reading…"))),
         more([{ label: "Delete", icon: "trash", danger: true, run: () => removeIncoming(r) }]))),
       rows.map((o) => h("tr", { tabindex: "0", onclick: () => openOrder(o.row), onkeydown: (e) => e.key === "Enter" && openOrder(o.row) },
-        show.map((k) => h("td", { class: COLS[k][1], title: typeof o[k] === "string" && !k.endsWith("_date") ? o[k] : null }, cell(o, k))), more([{ label: "Delete", icon: "trash", danger: true, run: () => removeOrder(o) }]))))) : h("div", { class: "empty" }, "—"));
+        show.map((k) => h("td", { class: COLS[k][1], title: typeof o[k] === "string" && !k.endsWith("_date") ? o[k] : null }, cell(o, k))), more([{ label: "Delete", icon: "trash", danger: true, run: () => removeOrder(o) }]))))));
+    box.scrollTop = at;
   };
-  search.oninput = () => { query = search.value; draw(); };
+  search.oninput = () => { query = search.value; box.scrollTop = 0; draw(); };
   const top = topBar("Orders", h("button", { class: "primary teal newbtn", type: "button", onclick: newOrder }, "New Order"));
-  const page = h("div", { class: "opage" }, h("div", { class: "dock" }, top, bar, head), box);
+  const page = h("div", { class: "opage" }, top, bar, box);
   view.replaceChildren(page, iconBtn("plus", "New Order", newOrder, "fab primary teal"));
   redraw = () => { if (box.isConnected) draw(); };
   draw();
