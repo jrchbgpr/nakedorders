@@ -327,7 +327,7 @@ async function showSettings() {
     try { await navigator.clipboard.writeText(code); toast("Copied"); }
     catch { const a = h("a", { href: URL.createObjectURL(new Blob([code], { type: "text/plain" })), download: "NakedOrders-Mailer.gs" }); a.click(); toast("Downloaded"); }
   });
-  const testScript = act("Test", "Testing…", async () => { await saveUrl(); const r = await call({ action: "script_test" }); toast("Connected · " + r.account); });
+  const testScript = act("Test", "Testing…", async () => { await saveUrl(); const r = await call({ action: "script_test" }); toast("Connected · " + r.account + " · " + String(r.version || "").split(" ")[0]); });
 
   /* claude */
   const keyIn = input("password", "", s.keyEnd ? "•••• " + s.keyEnd : "");

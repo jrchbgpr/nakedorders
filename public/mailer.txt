@@ -1,18 +1,23 @@
 /**
  * NakedOrders web app mailer. Runs as operations@nakedandsaucy.com.
  * The web app sends each email job to this script; it sends from Gmail with the signature and attachment,
- * or finds / replies on a warehouse thread. NSI logging is done by the web app.
+ * or finds / replies on a warehouse thread. After a real send (Test Mode off) it logs the order to SALES NSI.
  * Deploy > New deployment > Web app > Execute as: Me, Who has access: Anyone. Needs the Gmail API service.
  */
 const SECRET = '__SECRET__';
-const VERSION = 'v12 web · Dec 30 2026';
+const VERSION = 'v13 web · Dec 30 2026';
 const COL = { id: 1, created: 2, type: 3, status: 4, processed: 5, result: 6, to: 7, cc: 8, bcc: 9, subject: 10, html: 11, attName: 12, attMime: 13, nsi: 14, data: 15 };
 const CHUNK_COLS = 36;
+const NSI_SHEET_ID = '1etDKrJRcpUdle6tyCTuBSfqoGgydiS4X9BvQ7RvrgX8';   // SALES NSI
+const NSI_TABS = { CA: 'CAN Sales 2026', US: 'USA Sales 2026', COSTCO: 'Costco 2026' };
+const COSTCO_GAP_ROWS = 2;           // Costco 2026 leaves 2 blank rows before its holding block
+const GAP_ROWS = 3;                  // blank rows left between the main list and the holding block
 
 // run this once from the editor so Google asks for permission
 function setup() {
   GmailApp.getAliases();
   signature_();
+  SpreadsheetApp.openById(NSI_SHEET_ID).getSheetByName(NSI_TABS.CA).getLastRow();
   Logger.log('Ready. Sending as ' + Session.getEffectiveUser().getEmail());
 }
 
@@ -31,9 +36,9 @@ function doPost(e) {
       // the same job is never sent twice
       const cache = CacheService.getScriptCache(), key = 'job-' + row[COL.id - 1];
       const before = cache.get(key);
-      if (before) return out({ ok: true, status: 'SENT', result: before });
+      if (before) return out(Object.assign({ ok: true }, JSON.parse(before)));
       const r = handleJob_(row, body.cfg);
-      if (String(r.status).indexOf('SENT') === 0) cache.put(key, String(r.result).slice(0, 90000), 21600);
+      if (String(r.status).indexOf('SENT') === 0) cache.put(key, JSON.stringify({ status: r.status, result: String(r.result).slice(0, 20000) }), 21600);
       return out({ ok: true, status: r.status, result: r.result });
     } finally { lock.releaseLock(); }
   } catch (err) {
@@ -77,7 +82,114 @@ function handleJob_(row, cfg) {
     htmlBody: body, cc: cc.join(','), bcc: bcc.join(','), attachments: attachments, name: cfg.senderName
   });
 
-  return { status: 'SENT', result: 'Emailed ' + to.join(', ') + (cc.length ? ' (cc ' + cc.join(', ') + ')' : '') };
+  let result = 'Emailed ' + to.join(', ') + (cc.length ? ' (cc ' + cc.join(', ') + ')' : '');
+  let status = 'SENT';
+  if (!cfg.test && String(row[COL.nsi - 1] || '').trim()) {   // test sends never touch SALES NSI
+    try {
+      result += ' · NSI ' + logNsi_(jobParams_(row));
+      status = 'SENT+LOGGED';
+    } catch (e) {
+      result += ' · NSI NOT LOGGED: ' + (e && e.message || e);
+      status = 'SENT, NSI ERROR';
+    }
+  }
+  return { status, result };
+}
+
+// ---------- NSI ----------
+// Writes A–F and J into the holding block under the main list:
+// first entry leaves GAP_ROWS blank rows, later entries go right under the last one.
+function logNsi_(n) {
+  if (n.market === 'US') return logNsiUS_(n);
+  const sh = SpreadsheetApp.openById(NSI_SHEET_ID).getSheetByName(NSI_TABS[n.market || 'CA']);
+  if (!sh) throw new Error('NSI tab not found');
+
+  const colA = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getValues().map(r => String(r[0]).trim());
+  let last = colA.length; while (last > 0 && !colA[last - 1]) last--;   // last row with a PO
+  if (last < 1) throw new Error('NSI tab is empty');
+
+  if (n.market === 'COSTCO') { const filled = fillCostco_(sh, n, last); if (filled) return filled; }
+
+  // top of the block that contains the last row
+  let top = last; while (top > 1 && colA[top - 2]) top--;
+  // a holding block = a block that sits under at least GAP blank rows (Costco 2026 uses 2, the others 3)
+  const GAP = n.market === 'COSTCO' ? COSTCO_GAP_ROWS : GAP_ROWS;
+  let gapAbove = 0; for (let r = top - 1; r >= 1 && !colA[r - 1]; r--) gapAbove++;
+  const inHolding = top > 3 && gapAbove >= GAP;
+  const target = inHolding ? last + 1 : last + GAP + 1;
+
+  // duplicate guard: same PO + SO already logged
+  const lastCol = Math.max(sh.getLastColumn(), 12);
+  const ab = sh.getRange(1, 1, last, 2).getValues();
+  if (ab.some(r => String(r[0]).trim() === String(n.po).trim() && String(r[1]).trim() === String(n.so).trim()))
+    return 'already had PO ' + n.po + ' / ' + n.so + ' (not added again)';
+
+  // same look as the last real row
+  sh.getRange(last, 1, 1, lastCol).copyTo(sh.getRange(target, 1, 1, lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  // build the date in the NSI sheet's own time zone so it never shifts a day, whatever time zone the script runs in
+  const invDate = Utilities.parseDate(n.invDate, sh.getParent().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  const due = n.dueDays || 30;
+  sh.getRange(target, 1, 1, 6).setValues([[n.po, n.so, n.customer, invDate, '', Number(n.gross) || 0]]);
+  sh.getRange(target, 4).setNumberFormat('mmmm d, yyyy');
+  sh.getRange(target, 5).setFormula('=IF(D' + target + '>0,D' + target + '+' + due + ',"")').setNumberFormat('mmmm d, yyyy');
+  sh.getRange(target, 10).setValue('N');
+  const jBg = sh.getRange(last, 10).getBackground();
+  sh.getRange(target, 10).setBackground(jBg && jBg !== '#ffffff' ? jBg : '#f4cccc');
+  return 'row ' + target + ' (' + sh.getName() + ')';
+}
+
+// USA Sales: PO, Customer, DC, Invoice #, Invoice Date, Due Date (=E+30), Gross (USD), …, Paid = N
+// Same holding block as CAN Sales: first entry leaves GAP_ROWS blank rows, later entries go right under it.
+function logNsiUS_(n) {
+  const sh = SpreadsheetApp.openById(NSI_SHEET_ID).getSheetByName(NSI_TABS.US);
+  if (!sh) throw new Error('USA NSI tab not found');
+
+  const colA = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getValues().map(r => String(r[0]).trim());
+  let last = colA.length; while (last > 0 && !colA[last - 1]) last--;
+  if (last < 1) throw new Error('USA NSI tab is empty');
+
+  // duplicate guard: same PO (A) + Invoice # (D)
+  const ad = sh.getRange(1, 1, last, 4).getValues();
+  if (ad.some(r => String(r[0]).trim() === String(n.po).trim() && String(r[3]).trim() === String(n.so).trim()))
+    return 'already had PO ' + n.po + ' / ' + n.so + ' (not added again)';
+
+  let top = last; while (top > 1 && colA[top - 2]) top--;
+  let gapAbove = 0; for (let r = top - 1; r >= 1 && !colA[r - 1]; r--) gapAbove++;
+  const inHolding = top > 3 && gapAbove >= GAP_ROWS;
+  const target = inHolding ? last + 1 : last + GAP_ROWS + 1, lastCol = Math.max(sh.getLastColumn(), 12);
+  sh.getRange(last, 1, 1, lastCol).copyTo(sh.getRange(target, 1, 1, lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  const invDate = Utilities.parseDate(n.invDate, sh.getParent().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  const dc = /^\d+$/.test(String(n.dc || '')) ? Number(n.dc) : String(n.dc || '');
+  const po = /^\d+$/.test(String(n.po || '')) ? Number(n.po) : String(n.po || '');
+  sh.getRange(target, 1, 1, 5).setValues([[po, n.customer, dc, n.so, invDate]]);
+  sh.getRange(target, 5).setNumberFormat('mmmm d, yyyy');
+  sh.getRange(target, 6).setFormula('=IF(E' + target + '>0,E' + target + '+30,"")').setNumberFormat('mmmm d, yyyy');
+  sh.getRange(target, 7).setValue(Number(n.gross) || 0);
+  sh.getRange(target, 11).setValue('N');
+  return 'row ' + target + ' (' + sh.getName() + ')';
+}
+
+// Costco 2026: if the PO is already on the tab, fill only its blank cells instead of adding a second row.
+// Returns '' when the PO is not there yet (a new row is then added as usual).
+function fillCostco_(sh, n, last) {
+  const po = String(n.po).trim(), so = String(n.so).trim();
+  const ab = sh.getRange(1, 1, last, 2).getValues().map(r => [String(r[0]).trim(), String(r[1]).trim()]);
+  const rows = [];
+  ab.forEach((r, i) => { if (r[0] === po) rows.push(i + 1); });
+  if (!rows.length) return '';
+  if (rows.some(r => ab[r - 1][1] === so)) return 'already had PO ' + po + ' / ' + so + ' (not added again)';
+  const row = rows.find(r => !ab[r - 1][1]);
+  if (!row) throw new Error('PO ' + po + ' is already on ' + sh.getName() + ' with ' + rows.map(r => ab[r - 1][1]).join(', ') + ', not ' + so + '. Check the PO');
+  const cur = sh.getRange(row, 1, 1, 10).getValues()[0];
+  const blank = c => String(cur[c - 1]).trim() === '';
+  const invDate = Utilities.parseDate(n.invDate, sh.getParent().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  sh.getRange(row, 2).setValue(n.so);
+  if (blank(3)) sh.getRange(row, 3).setValue(n.customer);
+  if (blank(4)) sh.getRange(row, 4).setValue(invDate).setNumberFormat('mmmm d, yyyy');
+  if (blank(5)) sh.getRange(row, 5).setFormula('=IF(D' + row + '>0,D' + row + '+' + (n.dueDays || 30) + ',"")').setNumberFormat('mmmm d, yyyy');
+  if (blank(6)) sh.getRange(row, 6).setValue(Number(n.gross) || 0);
+  if (blank(10)) sh.getRange(row, 10).setValue('N');
+  return 'row ' + row + ' (' + sh.getName() + ')';
 }
 
 // ---------- Labels Generator: find the order's warehouse thread, reply on it with the ASN ----------

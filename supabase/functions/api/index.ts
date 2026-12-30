@@ -61,7 +61,7 @@ async function mailSettings() {
   };
 }
 
-/* ---------- NSI (same rules as mailer script v11) ---------- */
+/* ---------- the app's own NSI copy (SALES NSI itself is written by the email script) ---------- */
 type Nsi = { po: string; so: string; customer: string; invDate: string; gross: number; dueDays?: number; dc?: string; market?: string };
 const longDate = (iso: string, plus = 0) => {
   const d = new Date(iso + "T12:00:00Z");
@@ -128,13 +128,21 @@ async function processMail(id: string) {
     const out = await callScript({ type: "job", cfg, row: hit.cells });
     let status = out.status || "SENT", result = out.result || "";
     const nsiJson = T(hit.cells[13]);
-    if (T(hit.cells[2]).toLowerCase() === "email" && status === "SENT" && nsiJson) {
-      try {
-        result += " · NSI " + (await logNsi(JSON.parse(nsiJson), cfg.test));
-        status = "SENT+LOGGED";
-      } catch (e) {
+    if (T(hit.cells[2]).toLowerCase() === "email" && nsiJson) {
+      if (cfg.test && status === "SENT") {
+        try {
+          result += " · NSI " + (await logNsi(JSON.parse(nsiJson), true));
+          status = "SENT+LOGGED";
+        } catch (e) {
+          status = "SENT, NSI ERROR";
+          result += " · NSI NOT LOGGED: " + (e as Error).message;
+        }
+      } else if (!cfg.test && status === "SENT+LOGGED") {
+        // the script wrote SALES NSI; keep a copy in the app's own tracker
+        await logNsi(JSON.parse(nsiJson), false).catch(console.error);
+      } else if (!cfg.test && status === "SENT") {
         status = "SENT, NSI ERROR";
-        result += " · NSI NOT LOGGED: " + (e as Error).message;
+        result += " · NSI NOT LOGGED: the email script is out of date. Copy it again from Settings";
       }
     }
     cells[3] = status; cells[4] = new Date().toISOString(); cells[5] = result;
