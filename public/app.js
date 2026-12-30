@@ -22,6 +22,7 @@ const ICONS = {
   po: "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM13 3v6h6M9 14h6M9 17h4",
   labels: "M4 6v12M7 6v12M11 6v12M13 6v12M17 6v12M20 6v12",
   mail: "M4 6h16v12H4zM4 7l8 6 8-6", flask: "M10 4h4M10.5 4v6L5.5 19h13l-5-9V4M8 15h8", at: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM15.5 8.5v5c0 3 4.500 2.500 4.500-1.500a8 8 0 1 0-3 6.200", shield: "M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM9 12l2 2 4-4", tag: "M4 12V4h8l8 8-8 8zM8 8v.01", key: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12l8-8M16 7l3 3", chip: "M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3", bot: "M5 9h14v10H5zM12 5v4M12 4v.01M9 13v1M15 13v1", bolt: "M13 3L5 14h6l-1 7 8-11h-6z", chev: "M9 6l6 6-6 6", copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  cal: "M5 6h14v14H5zM5 10h14M9 3.500v4M15 3.500v4", truck: "M3 7h11v9H3zM14 10h4l3 3v3h-7zM7 19a1.800 1.800 0 1 0 0-3.600A1.800 1.800 0 0 0 7 19zM17.500 19a1.800 1.800 0 1 0 0-3.600 1.800 1.800 0 0 0 0 3.600z", hash: "M10 4L8 20M16 4l-2 16M5 9h15M4 15h15", bill: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", funnel: "M4 7h16M7 12h10M10 17h4", down: "M7 10l5 5 5-5", grip: "M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
   orders: "M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 3h6v3H9zM9 11h6M9 15h4",
   box: "M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10",
@@ -31,7 +32,7 @@ const ICONS = {
 };
 const icon = (name) => {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", ICONS[name]); if (name === "more") p.setAttribute("stroke-width", "3"); s.append(p); return s;
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", ICONS[name]); if (name === "more" || name === "grip") p.setAttribute("stroke-width", "3"); s.append(p); return s;
 };
 const iconBtn = (name, label, onclick, cls) => h("button", { class: "icon " + (cls || ""), type: "button", title: label, "aria-label": label, onclick }, icon(name));
 const toast = (text) => { const t = h("div", { class: "toast" }, text); document.getElementById("toasts").append(t); const ms = text.length > 40 ? 6000 : 2600; setTimeout(() => (t.style.opacity = "0"), ms); setTimeout(() => t.remove(), ms + 600); };
@@ -44,18 +45,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const todayVan = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const day = (s) => (s ? new Date(s + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
 const pill = (s) => h("span", { class: "pill " + s }, s);
-function confirmBox(title, yes, danger, text) {
+function confirmBox(title, yes, danger, text, no) {
   return new Promise((res) => {
     const done = (v) => { wrap.remove(); document.removeEventListener("keydown", esc); res(v); };
     const esc = (e) => e.key === "Escape" && done(false);
     const wrap = h("div", { class: "scrim", onclick: (e) => e.target === wrap && done(false) },
       h("div", { class: "dialog", role: "dialog", "aria-modal": "true" }, h("h3", null, title), text && h("p", null, text),
-        h("div", null, h("button", { type: "button", onclick: () => done(false) }, "Cancel"), h("button", { type: "button", class: danger ? "danger" : "primary", onclick: () => done(true) }, yes))));
+        h("div", null, h("button", { type: "button", onclick: () => done(false) }, no || "Cancel"), h("button", { type: "button", class: danger ? "danger" : "primary", onclick: () => done(true) }, yes))));
     document.body.append(wrap); document.addEventListener("keydown", esc); wrap.querySelector("button").focus();
   });
 }
 let menuEl = null;
 const closeMenu = () => { menuEl?.remove(); menuEl = null; };
+// a small panel under the control that opened it
+function openPop(anchor, el, right) {
+  const again = menuEl?.anchor === anchor; closeMenu(); if (again) return null;
+  const r = anchor.getBoundingClientRect(); menuEl = el; el.anchor = anchor; document.body.append(el);
+  const w = el.offsetWidth; el.style.top = r.bottom + 8 + "px"; el.style.left = Math.max(12, Math.min(right ? r.right - w : r.left, innerWidth - w - 12)) + "px";
+  el.style.maxHeight = innerHeight - r.bottom - 24 + "px";
+  return el;
+}
 function openMenu(anchor, items) {
   closeMenu();
   const r = anchor.getBoundingClientRect();
@@ -63,7 +72,8 @@ function openMenu(anchor, items) {
   document.body.append(menuEl);
   menuEl.style.top = r.bottom + 6 + "px"; menuEl.style.left = Math.max(8, r.right - menuEl.offsetWidth) + "px";
 }
-document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); });
+document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target) && !menuEl.anchor?.contains(e.target)) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
 /* ---------- login ---------- */
 function showLogin() {
@@ -130,12 +140,12 @@ function buildShell() {
     h("div", { class: "brand" }, h("span", null, "NakedOrders"), iconBtn("side", "Collapse", () => { shell.classList.toggle("mini"); store.set("mini", shell.classList.contains("mini")); }, "collapse")),
     PAGES.map((p) => nav(p)), h("div", { class: "spacer" }), nav(["settings", "Settings", "gear"]),
     h("button", { class: "nav signout", type: "button", title: "Sign Out", onclick: signOut }, icon("out"), h("span", { "data-short": "Sign Out" }, "Sign Out")));
-  view = h("div", { class: "view", onscroll: () => view.querySelector(".top")?.classList.toggle("scrolled", view.scrollTop > 4) });
+  view = h("div", { class: "view", onscroll: () => { view.classList.toggle("scrolled", view.scrollTop > 4); view.querySelector(".top")?.classList.toggle("scrolled", view.scrollTop > 4); } });
   frameBox = h("div", { class: "framebox off" });
   main = h("main", null, view, frameBox);
   shell.append(side, main); root.replaceChildren(shell);
 }
-async function signOut() { await sb.auth.signOut(); location.hash = ""; frame = null; showLogin(); }
+async function signOut() { settings = null; await sb.auth.signOut(); location.hash = ""; frame = null; showLogin(); }
 
 /* the NakedOrders screens stay loaded, so switching pages never loses the PO in progress */
 function ensureFrame(section) {
@@ -328,63 +338,141 @@ function ordersFrom(rows) {
     const ship = isoDate(c(6)), sent = KEEP_RE.test(T(c(1)));
     seen.set(T(c(2)).toLowerCase() + "|" + (unq(c(3)) || unq(c(4))).toUpperCase(), {
       row: r.row_no, at: stampValue(c(0)), steps: T(c(1)), so: unq(c(4)), po: unq(c(3)), customer: T(c(2)), ship_date: ship, warehouse: emailed || "",
-      total: num(c(14)), status: !sent ? "Draft" : ship && ship < todayVan() ? "Done" : "Open", text: T(c(11)),
+      order_date: isoDate(c(5)), inv_date: isoDate(c(7)), dc: unq(c(8)), delivery: T(c(9)), cases: num(c(13)),
+      total: num(c(14)), status: /(^|→\s*)Cancelled(\s*→|$)/.test(T(c(1))) ? "Cancelled" : !sent ? "Draft" : ship && ship < todayVan() ? "Done" : "Open", text: T(c(11)),
     });
   }
   return [...seen.values()];
 }
-const COLS = [["SO #", "so", "c-so strong"], ["PO #", "po", "c-po"], ["Customer", "customer", "c-cust grow"], ["Ship Date", "ship_date", "c-ship"], ["Warehouse", "warehouse", "c-wh"], ["Total", "total", "c-total num"], ["Status", "status", "c-status"], ["", "more", "c-more"]];
-let orders = [], query = "", listFilter = store.get("filter", { tab: "All", customer: "", sort: "at", dir: -1 }), redraw = null;
+// every column the list can show: name, value, class, share of the width, least width
+const COLS = { so: ["SO #", "c-so strong", 10, 104], po: ["PO #", "c-po", 12, 112], customer: ["Customer", "c-cust", 22, 150], order_date: ["Order Date", "c-date", 10, 116], ship_date: ["Ship Date", "c-ship", 10, 116], inv_date: ["Invoice Date", "c-date", 10, 116],
+  dc: ["DC", "c-dc", 6, 72], delivery: ["Delivery Method", "c-del", 13, 130], warehouse: ["Warehouse", "c-wh", 10, 108], cases: ["Cases", "c-cases num", 7, 76], total: ["Total", "c-total num", 10, 104], status: ["Status", "c-status", 9, 104] };
+const COLS_START = ["so", "po", "customer", "ship_date", "warehouse", "total", "status"];
+const TABS = ["All", "Draft", "Open", "Done", "Cancelled"];
+const FILTERS = [["customer", "Customer", "users"], ["order_date", "Order Date", "cal"], ["ship_date", "Ship Date", "truck"], ["po", "PO #", "hash"], ["inv_date", "Invoice Date", "bill"]];
+const phone = matchMedia("(max-width:720px)");
+let orders = [], query = "", listFilter = store.get("filter", { tab: "All", sort: "at", dir: -1 }), redraw = null;
+let cols = store.get("cols", COLS_START).filter((k) => COLS[k]); if (!cols.includes("so")) cols.unshift("so");
 async function loadOrders() {
   const cols = "row_no," + Array.from({ length: 16 }, (_, i) => `c${i}:cells->>${i}`).join(",");
   const [rows] = await Promise.all([allRows("legend", "NakedOrders Log", cols), loadIncoming()]);
   orders = ordersFrom(rows.filter((r) => r.row_no > 1));
 }
+const short = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const filterText = (k) => { const v = listFilter[k]; if (!v) return ""; if (typeof v === "string") return v; return v.from && v.to ? (v.from === v.to ? short(v.from) : short(v.from) + " – " + short(v.to)) : v.from ? "From " + short(v.from) : v.to ? "To " + short(v.to) : ""; };
+const passes = (o) => FILTERS.every(([k]) => { const v = listFilter[k]; if (!v) return true; if (typeof v === "string") return (o[k] || "").toLowerCase().includes(v.toLowerCase()); return !!o[k] && (!v.from || o[k] >= v.from) && (!v.to || o[k] <= v.to); });
+const span = (name) => {
+  const d = new Date(todayVan() + "T12:00:00Z"), iso = (x) => x.toISOString().slice(0, 10), plus = (n) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x; };
+  if (name === "This Month") return { from: iso(d).slice(0, 8) + "01", to: iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 12))) };
+  const mon = -((d.getUTCDay() + 6) % 7) + (name === "Next Week" ? 7 : 0);
+  return { from: iso(plus(mon)), to: iso(plus(mon + 6)) };
+};
+function openFilter(anchor, [key, name], done) {
+  const el = h("div", { class: "menu pop", role: "dialog", "aria-label": name });
+  let read;
+  const apply = () => { const v = read(); if (v) listFilter[key] = v; else delete listFilter[key]; closeMenu(); done(); };
+  if (key.endsWith("_date")) {
+    const cur = listFilter[key] || {}, from = h("input", { type: "date" }), to = h("input", { type: "date" });
+    from.value = cur.from || ""; to.value = cur.to || "";
+    read = () => { let a = from.value, b = to.value; if (a && b && a > b) [a, b] = [b, a]; return a || b ? { from: a, to: b } : null; };
+    el.append(h("div", { class: "quick" }, ["This Week", "Next Week", "This Month"].map((n) => h("button", { type: "button", onclick: () => { const s = span(n); from.value = s.from; to.value = s.to; apply(); } }, n))),
+      h("div", { class: "two" }, h("label", null, "From", from), h("label", null, "To", to)));
+  } else {
+    const names = [...new Set(orders.map((o) => o[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const input = h("input", { type: "text", placeholder: name, "aria-label": name, autocomplete: "off", spellcheck: "false" }); input.value = listFilter[key] || "";
+    const list = h("div", { class: "options", role: "listbox", hidden: true });
+    const show = (all) => {
+      const q = all ? "" : input.value.trim().toLowerCase(), hits = names.filter((n) => n.toLowerCase().includes(q));
+      list.replaceChildren(...(hits.length ? hits.map((n) => h("button", { type: "button", role: "option", class: n === input.value ? "on" : "", title: n, onclick: () => { input.value = n; list.hidden = true; input.focus(); } }, n)) : [h("div", { class: "none" }, "—")]));
+      list.hidden = false;
+    };
+    input.oninput = () => show(false);
+    const arrow = h("button", { type: "button", class: "arrow", title: "Show All", "aria-label": "Show All", onclick: () => { if (list.hidden) show(true); else list.hidden = true; } }, icon("down"));
+    read = () => input.value.trim();
+    el.append(h("div", { class: "combo" }, input, arrow), list);
+    setTimeout(() => input.focus(), 0);
+  }
+  el.append(h("div", { class: "actions" }, h("button", { type: "button", onclick: () => { delete listFilter[key]; closeMenu(); done(); } }, "Clear"), h("button", { type: "button", class: "primary", onclick: apply }, "Apply")));
+  el.onkeydown = (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); apply(); } };
+  openPop(anchor, el);
+}
+function openColumns(anchor, done) {
+  const el = h("div", { class: "menu pop columns", role: "dialog", "aria-label": "Columns" });
+  const save = () => { store.set("cols", cols); done(); };
+  const paint = (focus) => {
+    const row = (k) => {
+      const grip = h("button", { type: "button", class: "grip", title: "Move", "aria-label": "Move " + COLS[k][0] }, icon("grip"));
+      const line = h("div", { class: "cline" }, grip, h("span", null, COLS[k][0]), k !== "so" && iconBtn("x", "Hide", () => { cols = cols.filter((c) => c !== k); save(); paint(); }, "small"));
+      line.key = k;
+      grip.onkeydown = (e) => { const d = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, i = cols.indexOf(k); if (!d || !cols[i + d]) return; e.preventDefault(); [cols[i], cols[i + d]] = [cols[i + d], cols[i]]; save(); paint(k); };
+      grip.onpointerdown = (e) => {
+        e.preventDefault(); line.classList.add("drag");
+        // listen on the window: moving the row in the page would drop a listener tied to the row itself
+        const move = (m) => { const other = [...shown.children].find((x) => { if (x === line) return false; const r = x.getBoundingClientRect(); return m.clientY > r.top && m.clientY < r.bottom; }); if (!other) return; const all = [...shown.children]; if (all.indexOf(other) > all.indexOf(line)) other.after(line); else other.before(line); };
+        const end = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); line.classList.remove("drag"); cols = [...shown.children].map((x) => x.key); save(); };
+        addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+      };
+      if (k === focus) setTimeout(() => grip.focus(), 0);
+      return line;
+    };
+    const shown = h("div", null, cols.map(row)), rest = Object.keys(COLS).filter((k) => !cols.includes(k));
+    el.replaceChildren(shown, ...(rest.length ? [h("hr"), h("div", null, rest.map((k) => h("button", { type: "button", class: "cline add", onclick: () => { cols.push(k); save(); paint(); } }, h("i", null, icon("plus")), h("span", null, COLS[k][0]))))] : []),
+      h("hr"), h("button", { type: "button", class: "cline", onclick: () => { cols = [...COLS_START]; save(); paint(); } }, h("span", null, "Reset")));
+  };
+  paint(); openPop(anchor, el, true);
+}
 async function showOrders(quiet) {
   if (quiet) { try { await loadOrders(); redraw?.(); } catch { /* next time */ } return; }
-  const search = searchBox(query);
-  const pick = h("select", { "aria-label": "Customer", title: "Customer" });
-  const fillPick = () => {
-    const names = [...new Set(orders.map((o) => o.customer).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    pick.replaceChildren(h("option", { value: "" }, "All Customers"), ...names.map((n) => h("option", { value: n }, n)));
-    pick.value = names.includes(listFilter.customer) ? listFilter.customer : "";
+  const search = searchBox(query), marker = h("i");
+  if (!TABS.includes(listFilter.tab)) listFilter.tab = "All";
+  const tabs = TABS.map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; draw(); } }, t));
+  const chips = FILTERS.map((f) => { const b = h("button", { type: "button", class: "chip", "aria-haspopup": "dialog", onclick: () => openFilter(b, f, draw) }, icon(f[2]), h("span")); return b; });
+  const funnel = iconBtn("funnel", "Filter", () => openMenu(funnel, FILTERS.map((f) => ({ label: f[1] + (filterText(f[0]) ? " · " + filterText(f[0]) : ""), icon: f[2], run: () => openFilter(funnel, f, draw) }))), "funnel");
+  const bar = h("div", { class: "pillbar" }, h("div", { class: "seg" }, marker, tabs), h("div", { class: "sep" }), h("div", { class: "chips" }, chips), funnel, search);
+  const head = h("div", { class: "heads" }), box = h("div", { class: "card orders" });
+  const list = () => {
+    const q = query.trim().toLowerCase(), k = listFilter.sort;
+    return orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && passes(o) && (!q || [o.so, o.po, o.customer, o.warehouse, o.dc, o.text].join(" ").toLowerCase().includes(q)))
+      .sort((a, b) => (k === "total" || k === "cases" ? (a[k] || 0) - (b[k] || 0) : String(a[k] ?? "").localeCompare(String(b[k] ?? ""), undefined, { numeric: true })) * listFilter.dir || b.row - a.row);
   };
-  const marker = h("i");
-  if (!["All", "Draft", "Open", "Done"].includes(listFilter.tab)) listFilter.tab = "All";
-  const tabs = ["All", "Draft", "Open", "Done"].map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; draw(); } }, t));
-  const seg = h("div", { class: "seg" }, marker, tabs);
-  const box = h("div", { class: "card table orders" });
-  const neu = newOrder;
+  const more = (items) => h("td", { class: "c-more" }, iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, items); }));
   const draw = () => {
     store.set("filter", listFilter);
     for (const b of tabs) b.classList.toggle("on", b.textContent === listFilter.tab);
     const on = tabs.find((b) => b.classList.contains("on"));
     marker.style.width = on.offsetWidth + "px"; marker.style.transform = `translateX(${on.offsetLeft}px)`;
-    const q = query.trim().toLowerCase();
-    const waiting = pick.value ? [] : incoming.filter((r) => ["All", "Draft"].includes(listFilter.tab) && (!q || (r.name + " " + r.note).toLowerCase().includes(q)));
-    const list = orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && (!pick.value || o.customer === pick.value) &&
-      (!q || [o.so, o.po, o.customer, o.warehouse, o.text].join(" ").toLowerCase().includes(q)));
-    const k = listFilter.sort;
-    list.sort((a, b) => (k === "total" ? (a.total || 0) - (b.total || 0) : String(a[k] ?? "").localeCompare(String(b[k] ?? ""), undefined, { numeric: true })) * listFilter.dir || b.row - a.row);
-    box.replaceChildren(list.length || waiting.length ? h("table", null,
-      h("thead", null, h("tr", null, COLS.map(([n, key, c]) => h("th", { class: c.includes("num") ? "num" : "", onclick: () => { if (key === "more") return; listFilter.dir = listFilter.sort === key ? -listFilter.dir : 1; listFilter.sort = key; draw(); } }, n + (listFilter.sort === key ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))))),
-      h("tbody", null, waiting.map((r) => h("tr", { tabindex: "0", class: "waiting", onclick: () => openIncoming(r), onkeydown: (e) => e.key === "Enter" && openIncoming(r) },
-        h("td", { class: "c-so" }, "—"), h("td", { class: "c-po", colspan: "5", title: r.name }, r.name + (r.status === "review" && r.note && r.note !== "Needs Review" ? " · " + r.note : "")),
-        h("td", { class: "c-status" }, h("span", { class: "pill " + (r.status === "review" ? "Review" : "Draft") }, r.status === "review" ? "Needs Review" : "Reading…")),
-        h("td", { class: "c-more" }, iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, [{ label: "Delete", icon: "trash", danger: true, run: () => removeIncoming(r) }]); })))),
-        list.map((o) => h("tr", { tabindex: "0", onclick: () => openOrder(o.row), onkeydown: (e) => e.key === "Enter" && openOrder(o.row) },
-        COLS.map(([, key, c]) => h("td", { class: c },
-          key === "status" ? pill(o.status) : key === "total" ? money(o.total) : key === "ship_date" ? day(o.ship_date) :
-          key === "more" ? iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, [{ label: "Delete", icon: "trash", danger: true, run: () => removeOrder(o) }]); }) : o[key] || "—")))))) : h("div", { class: "empty" }, "—"));
+    let active = 0;
+    chips.forEach((b, i) => { const [k, name] = FILTERS[i], t = filterText(k); if (t) active++; b.classList.toggle("on", !!t); b.lastChild.textContent = t || name; b.title = t ? name + ": " + t : name; });
+    funnel.classList.toggle("on", !!active);
+    const show = phone.matches ? COLS_START : cols, q = query.trim().toLowerCase();
+    // the headers and the rows are two tables with the same column widths, so the headers can stay pinned with the pill
+    const share = (k) => COLS[k][show.length > 8 ? 3 : 2], sum = show.reduce((n, k) => n + share(k), 0), least = show.reduce((n, k) => n + COLS[k][3], 52);
+    const widths = () => !phone.matches && h("colgroup", null, show.map((k) => h("col", { style: `width:${(share(k) / sum * 95.5).toFixed(3)}%` })), h("col", { style: "width:4.5%" }));
+    const tight = show.length > 8; page.classList.toggle("tight", tight);
+    page.style.minWidth = phone.matches ? "" : Math.round(least * (tight ? 0.86 : 1)) + 48 + "px";
+    const sort = (k) => { listFilter.dir = listFilter.sort === k ? -listFilter.dir : 1; listFilter.sort = k; draw(); };
+    const gear = iconBtn("gear", "Columns", () => openColumns(gear, draw), "small");
+    const open = head.querySelector("table") && menuEl?.classList.contains("columns");
+    head.replaceChildren(h("table", null, widths(), h("thead", null, h("tr", null, show.map((k) => h("th", { class: COLS[k][1].includes("num") ? "num" : "", title: COLS[k][0], onclick: () => sort(k) }, COLS[k][0] + (listFilter.sort === k ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))), h("th", { class: "c-more" }, gear)))));
+    if (open) menuEl.anchor = gear;
+    const waiting = active ? [] : incoming.filter((r) => ["All", "Draft"].includes(listFilter.tab) && (!q || (r.name + " " + r.note).toLowerCase().includes(q))), rows = list();
+    const cell = (o, k) => (k === "status" ? pill(o.status) : k === "total" ? money(o.total) || "—" : k.endsWith("_date") ? day(o[k]) || "—" : o[k] || "—");
+    box.replaceChildren(rows.length || waiting.length ? h("table", null, widths(), h("tbody", null,
+      waiting.map((r) => h("tr", { tabindex: "0", class: "waiting", onclick: () => openIncoming(r), onkeydown: (e) => e.key === "Enter" && openIncoming(r) },
+        h("td", { class: "c-wait", colspan: String(show.length) }, h("div", null, h("span", { title: r.name }, r.name + (r.status === "review" && r.note && r.note !== "Needs Review" ? " · " + r.note : "")), h("span", { class: "pill " + (r.status === "review" ? "Review" : "Draft") }, r.status === "review" ? "Needs Review" : "Reading…"))),
+        more([{ label: "Delete", icon: "trash", danger: true, run: () => removeIncoming(r) }]))),
+      rows.map((o) => h("tr", { tabindex: "0", onclick: () => openOrder(o.row), onkeydown: (e) => e.key === "Enter" && openOrder(o.row) },
+        show.map((k) => h("td", { class: COLS[k][1], title: typeof o[k] === "string" && !k.endsWith("_date") ? o[k] : null }, cell(o, k))), more([{ label: "Delete", icon: "trash", danger: true, run: () => removeOrder(o) }]))))) : h("div", { class: "empty" }, "—"));
   };
   search.oninput = () => { query = search.value; draw(); };
-  pick.onchange = () => { listFilter.customer = pick.value; draw(); };
-  view.replaceChildren(topBar("Orders", h("button", { class: "primary newbtn", type: "button", onclick: neu }, "New Order"), pick, search),
-    h("div", { class: "page" }, seg, box), iconBtn("plus", "New Order", neu, "fab primary"));
-  redraw = () => { if (!box.isConnected) return; fillPick(); draw(); };
-  fillPick(); draw();
+  const top = topBar("Orders", h("button", { class: "primary teal newbtn", type: "button", onclick: newOrder }, "New Order"));
+  const page = h("div", { class: "opage" }, h("div", { class: "dock" }, top, bar, head), box);
+  view.replaceChildren(page, iconBtn("plus", "New Order", newOrder, "fab primary teal"));
+  redraw = () => { if (box.isConnected) draw(); };
+  draw();
   try { await loadOrders(); redraw(); } catch { toast("Couldn't Load"); }
 }
+phone.addEventListener("change", () => redraw?.());
 async function removeOrder(o) {
   if (!(await confirmBox("Delete Order?", "Delete", true))) return;
   const r = await sb.from("sheet_rows").select("cells").eq("book", "legend").eq("tab", "NakedOrders Log").eq("row_no", o.row).single();
@@ -400,12 +488,25 @@ async function removeOrder(o) {
 const MAIL_KEYS = { test: "Test mode", testEmail: "Test email", allowed: "Allowed recipients", sender: "Sender name" };
 const MODEL_NAMES = { "claude-haiku-5-5": "Haiku 5.5", "claude-sonnet-5-6": "Sonnet 5.6" };
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "Just Now" : m < 60 ? m + " Min Ago" : m < 1440 ? Math.round(m / 60) + " Hr Ago" : day(new Date(iso).toLocaleDateString("en-CA")); };
+// fetched ahead of time and kept while the app is open, so the page opens right away
+let settings = null, settingsJob = null;
+function loadSettings() {
+  return (settingsJob ||= Promise.all([api({ action: "settings" }), api({ action: "grok_settings" }), allRows("legend", "NO Settings")])
+    .then((r) => { if (r[0].error || r[1].error) throw new Error("Couldn't Load"); return r; }).finally(() => (settingsJob = null)));
+}
+const SETTING_ROWS = [["Email", [["mail", "blue", "Email Script"], ["flask", "orange", "Test Mode"], ["at", "orange", "Test Email"], ["shield", "green", "Recipients"], ["tag", "gray", "Sender Name"]]], ["AI", [["key", "purple", "Claude API"], ["chip", "purple", "Model"]]], ["Automation", [["bot", "gray", "Grok Connector"], ["bolt", "blue", "Generate SO#"]]], ["Account", [["out", "red", "Sign Out"]]]];
 async function showSettings() {
-  const page = current;
-  view.replaceChildren(topBar("Settings"), h("div", { class: "page" }));
-  let s = {}, g = {}, rows = [];
-  try { [s, g, rows] = await Promise.all([api({ action: "settings" }), api({ action: "grok_settings" }), allRows("legend", "NO Settings")]); if (s.error) throw s; if (g.error) throw g; } catch { toast("Couldn't Load"); return; }
-  if (current !== page) return;
+  if (settings) paintSettings(...settings);
+  else view.replaceChildren(topBar("Settings"), h("div", { class: "page settings waitload" }, SETTING_ROWS.map(([title, items]) => h("section", { class: "sgroup" }, h("h3", null, title), h("div", { class: "card slist" }, items.map(([ic, color, name]) => h("div", { class: "sitem" }, h("div", { class: "srow" }, h("i", { class: "tile " + color }, icon(ic)), h("span", { class: "name" }, name), h("span", { class: "val" }, name === "Sign Out" ? "" : "…")))))))));
+  const before = JSON.stringify(settings), was = settings;
+  let fresh;
+  try { fresh = await loadSettings(); } catch { if (!settings) toast("Couldn't Load"); return; }
+  // leave the page alone if something on it is open, being typed in or was just saved
+  const busy = was && (JSON.stringify(was) !== before || view.querySelector(".sitem.open") || view.contains(document.activeElement));
+  if (!busy) settings = fresh;
+  if (current === "settings" && !busy && JSON.stringify(fresh) !== before) paintSettings(...settings);
+}
+function paintSettings(s, g, rows) {
   const map = Object.fromEntries(rows.map((r) => [T(r.cells[0]), r]));
   const val = (k) => T(map[MAIL_KEYS[k]]?.cells[1]);
 
@@ -537,7 +638,8 @@ function start() {
   if (started) return; started = true;
   window.addEventListener("hashchange", route);
   const refresh = () => { if (!document.hidden && main?.isConnected && current === "orders") showOrders(true); };
-  setInterval(refresh, 60000); setInterval(readIncoming, 20000); setTimeout(readIncoming, 3000); window.addEventListener("focus", refresh);
+  setInterval(refresh, 60000); setInterval(readIncoming, 20000); setTimeout(readIncoming, 3000);
+  setTimeout(() => loadSettings().then((r) => (settings ||= r)).catch(() => {}), 800); window.addEventListener("focus", refresh);
 }
 sb.auth.getSession().then(({ data }) => (data.session ? start() : showLogin()));
 })();

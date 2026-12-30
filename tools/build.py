@@ -19,7 +19,10 @@ once("function logStep(step){ if(step && !S.steps.includes(step)) S.steps.push(s
      "function logStep(step){ if(step && !S.steps.includes(step)) S.steps.push(step); if(/emailed|logged to nsi|sent|added to dws/i.test(step||\"\")) scheduleLog(400); }")
 once("const vals=[logRow()];", "const vals=[logRow()], savedNow=noFp();")
 once('S.logKey=logKeyOf(S.customer,S.po,S.dwsSO); logTries=0; logNote="";', 'S.logKey=logKeyOf(S.customer,S.po,S.dwsSO); S.savedFp=savedNow; scheduleSave(); logTries=0; logNote="";')
-once('<button class="btn primary" id="btnUploadOpen">', '<button class="btn primary" id="noSave" style="display:none">Save Changes</button>\n          <button class="btn primary" id="btnUploadOpen">')
+once('<button role="menuitem" id="btnRecent">Recent POs</button>', '<button role="menuitem" id="btnRecent" style="display:none">Recent POs</button>')
+once('<button role="menuitem" id="btnClear">Clear all</button>', '<button role="menuitem" id="btnClear">Clear all</button><button role="menuitem" id="noDelete" style="display:none">Delete Order</button>')
+once('<span class="brand">Naked</span><span class="tape">Orders</span></h1>', 'New Order</h1><span id="noState" hidden>Cancelled</span>')
+once('<button class="btn primary" id="btnUploadOpen">', '<button class="noTxt bad" id="noCancel" style="display:none">Cancel Order</button><button class="noTxt" id="noEdit" style="display:none">Edit</button><button class="btn primary" id="noSave" style="display:none">Save Changes</button>\n          <button class="btn primary" id="btnUploadOpen">')
 once("</head>", "<style>@media(max-width:720px){#noSave{position:fixed;left:14px;bottom:14px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.25)}}"
      ".soWrap{position:relative}.soWrap input{width:100%}.soWrap:has(.soBtn:not([hidden])) input{padding-right:40px}"
      ".soWrap input.soLocked{background:var(--line2)!important;color:var(--muted);cursor:default}"
@@ -27,6 +30,12 @@ once("</head>", "<style>@media(max-width:720px){#noSave{position:fixed;left:14px
      ".soBtn[hidden]{display:none}.soBtn:hover{background:var(--line2);color:var(--ink)}.soLocked~.soBtn:hover{background:var(--line)}"
      "#soGen{color:var(--accent)}#soGen.bad{color:var(--bad)}"
      "#soGen.busy svg{display:none}#soGen.busy::before{content:'';width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent,#0f766e);animation:soSpin .9s linear infinite}@keyframes soSpin{to{transform:rotate(360deg)}}"
+     ".brandRow h1#poTitle{font-size:21px;font-weight:650;letter-spacing:-.01em;margin-left:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#sysTxt,.lbHdrTxt{display:none!important}.stBox.calm{display:none}"
+     "#noState{margin-left:10px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--bad-bg);color:var(--bad);white-space:nowrap}#noState[hidden]{display:none}"
+     ".noTxt{border:0;background:none;height:38px;padding:0 12px;border-radius:9px;font:600 14px var(--f-body);color:var(--accent);cursor:pointer;white-space:nowrap;transition:background .25s}.noTxt:hover{background:var(--line2)}.noTxt.bad{color:var(--bad)}"
+     "header.toolsUp #noCancel{display:none!important}"
+     ".noRO .cols3 input,.noRO .cols3 select{background:transparent!important;border-color:var(--line2)!important;cursor:default}.noRO .cols3 select{background-image:none!important}.noRO .custArrow,.noRO #btnAddr,.noRO .miniSw,.noRO #lines .x,.noRO #btnAdd{visibility:hidden}"
+     ".noRO #lines select,.noRO #lines .skuIn{background-image:none!important}.noRO .skuCombo::after{display:none}.noRO #lines select,.noRO #lines input{border-color:transparent!important;background-color:transparent!important;cursor:default}.noOff #btnEmailDd{opacity:.4;pointer-events:none}"
      "</style></head>")
 once('$("btnRecent").onclick=', (root / "tools/save.js").read_text(encoding="utf-8") + '$("btnRecent").onclick=')
 

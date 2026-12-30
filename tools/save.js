@@ -7,11 +7,12 @@ let noTouched=false, noBusy=false, noPass=false;
 window.__noReady=()=>!!(customers.length&&products.length&&syncReady);
 window.__noDirty=noDirty;
 window.__noSaved=()=>!!S.logKey;
-window.__noNew=()=>{ $("btnClear").click(); };
-window.__noOpen=x=>{ try{ status("inStatus","",""); rebuildFromLog(x); S.openedNote=`Opened ${T(x[2])} ${T(x[3])?"PO "+T(x[3]).replace(/^'/,""):""}.`; renderChecks();
+let noEditing=false, noSnap="", noAgain=false;
+window.__noNew=()=>{ noEditing=false; $("btnClear").click(); noPaint(); };
+window.__noOpen=x=>{ try{ noEditing=false; status("inStatus","",""); rebuildFromLog(x); S.openedNote=`Opened ${T(x[2])} ${T(x[3])?"PO "+T(x[3]).replace(/^'/,""):""}.`; renderChecks();
   S.savedFp=noFp(); noTouched=false; const mine=S.logKey;
   setTimeout(()=>{ if(!noTouched&&S.logKey===mine){ S.savedFp=noFp(); scheduleSave(); } },900);
-  return true; }catch(e){ console.error(e); return false; } };
+  noPaint(); return true; }catch(e){ console.error(e); return false; } };
 window.__noSave=async()=>{
   if(!T(S.customer)||!(T(S.po)||T(S.dwsSO))) return "need";
   try{
@@ -23,21 +24,63 @@ window.__noSave=async()=>{
     for(const k of want){ const hit=[...rows].reverse().find(x=>logKeyOf(x[2],x[3],x[4])===k);
       if(hit){ const fresh=!S.logKey;
         if(fresh&&S.incoming&&!/removed from recent/i.test(T(hit[1]))){ if(window.NO_READER) return "stay"; if(!(await window.parent.NO_APP.confirm("Replace Order?","Replace",true,`PO ${S.po} is already in Orders${T(hit[4])?" as "+T(hit[4]).replace(/^'/,""):""}. Saving replaces its details.`))) return "stay"; }
-        const before=T(hit[1]).split(/\s*→\s*/).filter(v=>v&&!/removed from recent/i.test(v)); S.steps=[...new Set([...before,...S.steps])]; S.logKey=k;
+        const before=T(hit[1]).split(/\s*→\s*/).filter(v=>v&&!/removed from recent/i.test(v)&&!(noAgain&&v==="Cancelled")); S.steps=[...new Set([...before,...S.steps])]; S.logKey=k;
         if(!T(S.dwsSO)&&T(hit[4])){ let was={}; try{ was=JSON.parse(hit[16]||"{}"); }catch(e){} if(fresh||(was.soLocked&&!S.soFree)){ S.dwsSO=T(hit[4]).replace(/^'/,""); S.soLocked=!!was.soLocked; render(false); } }
         break; } }
     logNote=""; await writeLog();
     if(logNote||!S.logKey) return "fail";
     if(S.incoming&&!window.NO_READER){ const id=S.incoming; S.incoming=""; window.parent.NO_APP.incomingDone(id); }
+    noEditing=false; noPaint();
     return "ok";
   }catch(e){ console.error(e); return "fail"; }
 };
 $("noSave").onclick=async()=>{ const b=$("noSave"); noBusy=true; b.disabled=true; b.textContent="Saving…";
   const res=await window.__noSave(); noBusy=false; b.disabled=false;
   if(res!=="stay") window.parent.NO_APP.toast(res==="ok"?"Saved":res==="need"?"Add a Customer and PO # or SO # First":"Couldn't Save"); };
-setInterval(()=>{ const b=$("noSave"); if(noBusy) return;
-  const show=noDirty()&&!document.querySelector(".appCard").classList.contains("lbMode");
-  b.style.display=show?"":"none"; b.textContent=S.logKey?"Save Changes":"Save Order"; },300);
+// a saved order opens locked; Edit unlocks it, saving locks it again
+const noOff=()=>S.steps.includes("Cancelled");
+const noLocked=()=>!!S.logKey&&!noEditing;
+const noZone=".cols3,#lines,#btnAdd,#btnWhDd,#whPop";
+function noPaint(){
+  const card=document.querySelector(".appCard"), lb=card.classList.contains("lbMode"), saved=!!S.logKey, lock=noLocked(), dirty=noDirty(), off=noOff();
+  const show=(id,on)=>{ const v=on&&!lb?"":"none"; if($(id).style.display!==v) $(id).style.display=v; };
+  const t=lb?"Labels":[T(S.customer),T(S.po)?"PO "+T(S.po):T(S.dwsSO)].filter(Boolean).join(" ")||"New Order";
+  if($("poTitle").textContent!==t){ $("poTitle").textContent=t; $("poTitle").title=t; }
+  $("noState").hidden=lb||!off;
+  $("stBox").classList.toggle("calm",hdrMode==="sync"&&!/not synced|stopped|couldn't|is off/i.test(lastSync));
+  card.classList.toggle("noRO",lock); card.classList.toggle("noOff",off);
+  if(!noBusy){ show("noSave",dirty&&!lock); $("noSave").textContent=saved?"Save Changes":"Save Order"; }
+  show("btnUploadOpen",!saved); show("noCancel",saved&&lock);
+  $("noCancel").textContent=off?"Reopen Order":"Cancel Order"; $("noCancel").classList.toggle("bad",!off);
+  show("noEdit",saved&&!off); $("noEdit").textContent=lock?"Edit":dirty?"Discard":"Done";
+  $("btnClear").style.display=saved?"none":""; $("noDelete").style.display=saved?"":"none";
+  document.querySelectorAll(noZone).forEach(z=>{ for(const n of [z,...z.querySelectorAll("input,select,button,label")]){
+    if(n.classList.contains("soBtn")) continue;
+    if(n.tagName==="INPUT"&&n.type!=="checkbox"){ if(n.id!=="fSO"&&n.readOnly!==lock) n.readOnly=lock; }
+    else if(/^(SELECT|BUTTON|LABEL)$/.test(n.tagName)&&n.inert!==lock) n.inert=lock; } });
+}
+setInterval(noPaint,300);
+["pointerdown","mousedown","click","focus","focusin","keydown","beforeinput","input","change","drop"].forEach(t=>document.addEventListener(t,e=>{
+  if(!noLocked()||!(e.target instanceof Element)||!e.target.closest(noZone)||e.target.closest(".soBtn")) return;
+  if(t==="keydown"&&(e.key==="Tab"||e.metaKey||e.ctrlKey)) return;
+  e.stopImmediatePropagation(); if(["keydown","beforeinput","drop"].includes(t)) e.preventDefault(); },true));
+$("noEdit").onclick=async()=>{
+  if(noLocked()){ noSnap=serialize(); noEditing=true; noPaint(); return; }
+  if(noDirty()){ if(!(await window.parent.NO_APP.confirm("Discard Changes?","Discard",true,"","Keep Editing"))) return; restore(noSnap); render(true); scheduleSave(); }
+  noEditing=false; noPaint(); };
+$("noCancel").onclick=async()=>{ const A=window.parent.NO_APP, off=noOff(), key=S.logKey;
+  if(!off&&(soBusy||soWaiting())) return A.toast("SO# Is Still Being Generated");
+  if(!(await A.confirm(off?"Reopen Order?":"Cancel Order?",off?"Reopen Order":"Cancel Order",!off,off?"":"This only cancels it in NakedOrders. Cancel it in inFlow and SALES NSI too if it's there.",off?"Go Back":"Keep Order"))||S.logKey!==key) return;
+  const was=[...S.steps]; if(off){ S.steps=S.steps.filter(x=>x!=="Cancelled"); noAgain=true; } else S.steps.push("Cancelled");
+  const res=await window.__noSave(); noAgain=false;
+  if(res!=="ok") S.steps=was;
+  A.toast(res!=="ok"?"Couldn't Save":off?"Order Reopened":"Order Cancelled"); noPaint(); };
+$("noDelete").onclick=async()=>{ const A=window.parent.NO_APP, key=S.logKey; $("menu").hidden=true;
+  if(soBusy||soWaiting()) return A.toast("SO# Is Still Being Generated");
+  if(!(await A.confirm("Delete Order?","Delete",true))||S.logKey!==key) return;
+  const was=[...S.steps]; S.steps.push("Removed from Recent");
+  if((await window.__noSave())!=="ok"){ S.steps=was; return A.toast("Not Deleted"); }
+  window.__noNew(); window.parent.location.hash="#/orders"; A.toast("Deleted"); };
 // loading another PO over unsaved work asks first
 document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closest("#btnUploadOpen,#btnRecent"); if(!t||noPass||!noDirty()) return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -53,9 +96,9 @@ let soJob=null, soBusy=false, soPolling=false, soToldFor="";
 const soWaiting=()=>!!(S.soJob && !T(S.dwsSO) && (!soJob || soJob.id!==S.soJob || soJob.status==="queued" || soJob.status==="working"));
 function soPaint(){
   const f=$("fSO"), g=$("soGen"), e=$("soEdit"), locked=!!(S.soLocked&&T(S.dwsSO)), wait=soBusy||soWaiting(), failed=!wait&&!T(S.dwsSO)&&soJob&&soJob.id===S.soJob&&soJob.status==="error";
-  f.readOnly=locked||wait; f.classList.toggle("soLocked",locked); f.placeholder=wait?"Generating…":"SO-000000";
-  e.hidden=!locked;
-  g.hidden=!!T(S.dwsSO)||S.source!=="po"||!(S.lines.length||wait);
+  f.readOnly=locked||wait||noLocked(); f.classList.toggle("soLocked",locked); f.placeholder=wait?"Generating…":"SO-000000";
+  e.hidden=!locked||noOff();
+  g.hidden=noOff()||!!T(S.dwsSO)||S.source!=="po"||!(S.lines.length||wait);
   g.classList.toggle("busy",wait); g.classList.toggle("bad",!!failed);
   const tip=wait?"Stop Waiting":failed?(soJob.message||"Didn't Finish"):"Generate SO#"; if(g.title!==tip){ g.title=tip; g.ariaLabel=tip; }
   for(const id of ["mSO","dwsSO"]){ const n=$(id); if(n) n.readOnly=locked; }
@@ -83,7 +126,8 @@ setInterval(soPaint,300);
 if(!window.NO_READER) setInterval(()=>{ if(!document.hidden) soPoll(); },4000);
 $("soEdit").onclick=async()=>{ const was=S.dwsSO;
   if(!(await noApp().confirm("Edit SO #?","Proceed",false,`If you change ${was}, it might not match the inFlow records.`))||S.dwsSO!==was) return;
-  S.soLocked=false; S.soFree=true; soPaint(); scheduleSave(); $("fSO").focus(); };
+  if(noLocked()){ noSnap=serialize(); noEditing=true; }
+  S.soLocked=false; S.soFree=true; noPaint(); soPaint(); scheduleSave(); $("fSO").focus(); };
 $("soGen").onclick=async()=>{
   if(soBusy) return;
   if(soWaiting()){ const id=S.soJob; if(await noApp().confirm("Stop Waiting?","Stop",true,"Grok Bot may have already imported this order. Check inFlow before you try again.")){ await noApp().api({action:"stop_so",id}).catch(()=>{}); soToldFor=id; if(soJob) soJob.checked=0; soJob={id,status:"error",message:"Stopped",checked:0}; soPaint(); } return; }
@@ -106,9 +150,9 @@ $("soGen").onclick=async()=>{
 };
 /* ---- web app: POs sent in by Grok Bot ---- */
 window.__noReadFile=async(file,incoming)=>{
-  $("btnClear").click(); S=blank(); files=[file]; pasteMode=false; await readPO();
+  noEditing=false; $("btnClear").click(); S=blank(); files=[file]; pasteMode=false; await readPO();
   if(!S.read) return {ok:false,why:T($("inStatus").textContent)||"Couldn't Read"};
-  S.incoming=incoming; return {ok:true};
+  S.incoming=incoming; noPaint(); return {ok:true};
 };
 // background reader: turns one PDF into a saved draft, or says why a person needs to look
 window.__noDraft=async(file,incoming)=>{
