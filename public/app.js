@@ -19,6 +19,9 @@ const h = (tag, props, ...kids) => {
   return n;
 };
 const ICONS = {
+  po: "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM13 3v6h6M9 14h6M9 17h4",
+  labels: "M4 6v12M7 6v12M11 6v12M13 6v12M17 6v12M20 6v12",
+  gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
   orders: "M8 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2M9 3h6v3H9zM9 11h6M9 15h4",
   box: "M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10",
   users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3 3-5 6-5s6 2 6 5M16 4.5a3.5 3.5 0 0 1 0 6.5M17 15c2.4.5 4 2.3 4 5",
@@ -32,18 +35,14 @@ const icon = (name) => {
 const iconBtn = (name, label, onclick, cls) => h("button", { class: "icon " + (cls || ""), type: "button", title: label, "aria-label": label, onclick }, icon(name));
 const toast = (text) => { const t = h("div", { class: "toast" }, text); document.getElementById("toasts").append(t); setTimeout(() => (t.style.opacity = "0"), 2600); setTimeout(() => t.remove(), 3200); };
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("no." + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("no." + k, JSON.stringify(v)); } catch { /* private mode */ } } };
-const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
+const num = (v) => { const n = Number(String(v ?? "").replace(/[$,\s]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) ? n : null; };
 const money = (n) => (n == null ? "" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const T = (v) => String(v ?? "").trim();
+const unq = (v) => T(v).replace(/^'/, "");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const todayVan = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const day = (s) => (s ? new Date(s + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
-const stamp = (s) => new Date(s).toLocaleString("en-US", { timeZone: "America/Vancouver", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const autoStatus = (o) => (!o.sent ? "Draft" : o.ship_date && o.ship_date < todayVan() ? "Done" : "Open");
-const statusOf = (o) => o.status || autoStatus(o);
 const pill = (s) => h("span", { class: "pill " + s }, s);
-const amount = (l) => (l.price != null && l.ea != null ? (l.pack ? l.ea / l.pack : l.ea) * l.price : null);
-const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
-const totalOf = (o) => (o.po_total != null ? +o.po_total : o.lines.some((l) => amount(l) != null) ? sum(o.lines, amount) : null);
-
 function confirmBox(title, yes, danger) {
   return new Promise((res) => {
     const done = (v) => { wrap.remove(); document.removeEventListener("keydown", esc); res(v); };
@@ -65,19 +64,6 @@ function openMenu(anchor, items) {
 }
 document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); });
 
-/* ---------- data ---------- */
-let orders = [], products = [], customers = [], shipTos = [];
-const must = (r) => { if (r.error) throw r.error; return r.data; };
-async function loadAll() {
-  const [o, p, c, s] = await Promise.all([
-    sb.from("orders").select("*").is("deleted_at", null).order("processed_at", { ascending: false }).limit(1000),
-    sb.from("products").select("*").order("sku"),
-    sb.from("customers").select("*").order("name"),
-    sb.from("ship_tos").select("*"),
-  ]);
-  orders = must(o); products = must(p); customers = must(c); shipTos = must(s);
-}
-
 /* ---------- login ---------- */
 function showLogin() {
   const input = h("input", { type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Passcode", "aria-label": "Passcode", required: "" });
@@ -95,238 +81,297 @@ function showLogin() {
   root.replaceChildren(h("div", { class: "login" }, form)); input.focus();
 }
 
+/* ---------- server ---------- */
+async function api(body) {
+  const { data } = await sb.auth.getSession();
+  let r;
+  try { r = await fetch(URL_ + "/functions/v1/api", { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY, Authorization: "Bearer " + (data.session?.access_token || "") }, body: JSON.stringify(body) }); }
+  catch { throw Object.assign(new Error("No Connection"), { code: "server_unavailable" }); }
+  const j = await r.json().catch(() => ({ error: "server" }));
+  return r.ok ? j : { ...j, error: j.error || "server" };
+}
+const must = (r) => { if (r.error) throw r.error; return r.data; };
+const sheet = (book, tab, cols) => sb.from("sheet_rows").select(cols || "row_no,cells").eq("book", book).eq("tab", tab).order("row_no");
+async function allRows(book, tab, cols) {
+  const out = [];
+  for (let at = 0; ; at += 1000) { const page = must(await sheet(book, tab, cols).range(at, at + 999)); out.push(...page); if (page.length < 1000) return out; }
+}
+
+/* what the NakedOrders screens use from the app around them */
+window.NO_APP = {
+  sb, api,
+  changed() { if (current === "orders") showOrders(true); },
+  // ask the server to send a queued email; if it can't be reached, say so instead of leaving it waiting
+  async send(id) {
+    for (let i = 0; i < 3; i++) {
+      try { if ((await api({ action: "mail", id })).ok) return; } catch { /* try again */ }
+      await sleep(3000 * (i + 1));
+    }
+    const r = await sb.from("sheet_rows").select("row_no,cells").eq("book", "legend").eq("tab", "NO Outbox").eq("cells->>0", id).maybeSingle();
+    if (!r.data || r.data.cells[3] !== "NEW") return;
+    const cells = [...r.data.cells];
+    cells[3] = "ERROR"; cells[4] = new Date().toISOString(); cells[5] = "Couldn't reach the server. Nothing was sent";
+    await sb.from("sheet_rows").update({ cells }).eq("book", "legend").eq("tab", "NO Outbox").eq("row_no", r.data.row_no).eq("cells->>3", "NEW");
+  },
+};
+
 /* ---------- shell and routing ---------- */
-let main, navBtns = {}, dirty = false, lastHash = "";
+let main, view, frameBox, frame = null, navBtns = {}, current = "", wired = false;
+const PAGES = [["po", "Purchase Orders", "po", "PO"], ["labels", "Labels", "labels"], ["orders", "Orders", "orders"], ["products", "Products", "box"], ["customers", "Customers", "users"]];
 function buildShell() {
   const shell = h("div", { class: "shell" + (store.get("mini", false) ? " mini" : "") });
-  const nav = (id, label, ic) => (navBtns[id] = h("button", { class: "nav", type: "button", title: label, onclick: () => (location.hash = "#/" + id) }, icon(ic), h("span", null, label)));
+  navBtns = {}; frame = null; current = "";
+  const nav = ([id, label, ic, short], cls) => (navBtns[id] = h("button", { class: "nav " + (cls || ""), type: "button", title: label, onclick: () => (location.hash = "#/" + id) },
+    icon(ic), h("span", { "data-short": short || label }, label)));
   const side = h("aside", null,
     h("div", { class: "brand" }, h("span", null, "NakedOrders"), iconBtn("side", "Collapse", () => { shell.classList.toggle("mini"); store.set("mini", shell.classList.contains("mini")); }, "collapse")),
-    nav("orders", "Orders", "orders"), nav("products", "Products", "box"), nav("customers", "Customers", "users"), h("div", { class: "spacer" }),
-    h("button", { class: "nav", type: "button", title: "Sign Out", onclick: async () => { if (dirty && !(await confirmBox("Discard Changes?", "Discard", true))) return; dirty = false; await sb.auth.signOut(); location.hash = ""; showLogin(); } }, icon("out"), h("span", null, "Sign Out")));
-  main = h("main", { onscroll: () => main.querySelector(".top")?.classList.toggle("scrolled", main.scrollTop > 4) });
+    PAGES.map((p) => nav(p)), h("div", { class: "spacer" }), nav(["settings", "Settings", "gear"]),
+    h("button", { class: "nav signout", type: "button", title: "Sign Out", onclick: signOut }, icon("out"), h("span", { "data-short": "Sign Out" }, "Sign Out")));
+  view = h("div", { class: "view", onscroll: () => view.querySelector(".top")?.classList.toggle("scrolled", view.scrollTop > 4) });
+  frameBox = h("div", { class: "framebox off" });
+  main = h("main", null, view, frameBox);
   shell.append(side, main); root.replaceChildren(shell);
 }
-async function route() {
+async function signOut() { await sb.auth.signOut(); location.hash = ""; frame = null; showLogin(); }
+
+/* the NakedOrders screens stay loaded, so switching pages never loses the PO in progress */
+function ensureFrame(section) {
+  if (frame) return;
+  try { localStorage.setItem("no.section", section); } catch { /* opens on the default */ }
+  frame = h("iframe", { src: "no/", title: "NakedOrders", allow: "clipboard-read; clipboard-write" });
+  frame.addEventListener("load", () => {
+    const card = frame.contentDocument?.querySelector(".appCard");
+    if (!card) return;
+    // its own section switcher moves the sidebar highlight too
+    new MutationObserver(() => {
+      if (current !== "po" && current !== "labels") return;
+      const now = card.classList.contains("lbMode") ? "labels" : "po";
+      if (now === current) return;
+      current = now; history.replaceState(null, "", "#/" + now); mark();
+    }).observe(card, { attributes: true, attributeFilter: ["class"] });
+  });
+  frameBox.append(frame);
+}
+const mark = () => { for (const [k, b] of Object.entries(navBtns)) b.classList.toggle("on", k === current); };
+function route() {
   if (!main?.isConnected) return;
-  const hash = location.hash || "#/orders";
-  if (dirty && hash !== lastHash) {
-    const go = await confirmBox("Discard Changes?", "Discard", true);
-    if (!go) { history.replaceState(null, "", lastHash); return; }
-    dirty = false;
+  closeMenu();
+  const page = (location.hash.split("/")[1] || "orders");
+  current = navBtns[page] ? page : "orders";
+  mark();
+  const inFrame = current === "po" || current === "labels";
+  frameBox.classList.toggle("off", !inFrame); view.hidden = inFrame;
+  if (inFrame) {
+    ensureFrame(current);
+    frame.contentDocument?.querySelector('#secMenu [data-sec="' + current + '"]')?.click();
+    return;
   }
-  lastHash = hash; closeMenu();
-  const [, page, id] = hash.split("/");
-  const section = page === "order" ? "orders" : navBtns[page] ? page : "orders";
-  for (const [k, b] of Object.entries(navBtns)) b.classList.toggle("on", k === section);
-  main.scrollTop = 0;
-  if (page === "order") return showOrder(id);
-  if (page === "products") return showCatalog("Products", products, [["SKU", (p) => p.sku, "strong"], ["Product", (p) => p.data.ProductName, "grow"], ["Market", (p) => p.data.Market], ["Case Pack", (p) => p.data.CasePack, "num"], ["Ti", (p) => p.data.Ti, "num"], ["Hi", (p) => p.data.Hi, "num"], ["UPC", (p) => p.data.UnitUPC]]);
-  if (page === "customers") return showCatalog("Customers", customers, [["Customer", (c) => c.name, "strong grow"], ["Warehouse", (c) => c.data.Warehouse], ["DC", (c) => c.data.DC], ["Delivery", (c) => c.data.DeliveryMethod], ["Ship Date Rule", (c) => c.data.ShipDateRule]]);
+  view.scrollTop = 0; view.replaceChildren();
+  if (current === "products") return showCatalog("Products", "Products", [["SKU", "SKU", "strong"], ["Product", "ProductName", "grow"], ["Market", "Market"], ["Case Pack", "CasePack", "num"], ["Ti", "Ti", "num"], ["Hi", "Hi", "num"], ["UPC", "UnitUPC"]]);
+  if (current === "customers") return showCatalog("Customers", "Customers", [["Customer", "InflowName", "strong grow"], ["Warehouse", "Warehouse"], ["DC", "DC"], ["Delivery", "DeliveryMethod"], ["Ship Date Rule", "ShipDateRule"]]);
+  if (current === "settings") return showSettings();
   return showOrders();
+}
+async function openOrder(rowNo) {
+  location.hash = "#/po";
+  try {
+    const cells = must(await sb.from("sheet_rows").select("cells").eq("book", "legend").eq("tab", "NakedOrders Log").eq("row_no", rowNo).single()).cells;
+    for (let i = 0; i < 100; i++) {
+      const w = frame?.contentWindow;
+      if (w?.__noReady?.()) { if (!w.__noOpen(cells)) toast("Couldn't Open"); return; }
+      await sleep(200);
+    }
+    toast("Still Loading, Try Again");
+  } catch { toast("Couldn't Open"); }
 }
 
 /* ---------- list pages ---------- */
 function topBar(title, ...actions) { return h("div", { class: "top" }, h("h2", null, title), actions); }
-function showCatalog(title, rows, cols) {
-  const search = h("input", { class: "search", type: "search", placeholder: "Search", "aria-label": "Search" });
-  const box = h("div", { class: "card table" });
+const searchBox = (value) => { const s = h("input", { class: "search", type: "search", placeholder: "Search", "aria-label": "Search" }); s.value = value || ""; return s; };
+async function showCatalog(title, tab, cols) {
+  const page = current, search = searchBox(), box = h("div", { class: "card table" });
+  view.replaceChildren(topBar(title, search), h("div", { class: "page" }, box));
+  let rows = [];
+  try {
+    const all = await allRows("db", tab);
+    const head = (all[0]?.cells || []).map(T);
+    rows = all.slice(1).filter((r) => T(r.cells[0])).map((r) => Object.fromEntries(head.map((k, i) => [k, T(r.cells[i])])));
+  } catch { toast("Couldn't Load"); }
+  if (current !== page) return;
+  rows.sort((a, b) => a[cols[0][1]].localeCompare(b[cols[0][1]], undefined, { numeric: true }));
   const draw = () => {
     const q = search.value.trim().toLowerCase();
-    const list = rows.filter((r) => !q || cols.some(([, f]) => String(f(r) ?? "").toLowerCase().includes(q)));
+    const list = rows.filter((r) => !q || cols.some(([, k]) => (r[k] || "").toLowerCase().includes(q)));
     box.replaceChildren(list.length ? h("table", null, h("thead", null, h("tr", null, cols.map(([n, , c]) => h("th", { class: c === "num" ? "num" : "" }, n)))),
-      h("tbody", null, list.map((r) => h("tr", { style: "cursor:default" }, cols.map(([, f, c]) => h("td", { class: c || "" }, String(f(r) ?? ""))))))) : h("div", { class: "empty" }, "—"));
+      h("tbody", null, list.map((r) => h("tr", { class: "still" }, cols.map(([, k, c]) => h("td", { class: c || "" }, r[k] || "")))))) : h("div", { class: "empty" }, "—"));
   };
-  search.oninput = draw; main.replaceChildren(topBar(title, search), h("div", { class: "page" }, box)); draw();
+  search.oninput = draw; draw();
 }
 
-const COLS = [["SO #", "so", "c-so strong"], ["PO #", "po", "c-po"], ["Customer", "customer", "c-cust grow"], ["Ship Date", "ship_date", "c-ship"], ["Warehouse", "warehouse", "c-wh"], ["Total", "total", "c-total num"], ["Status", "status", "c-status"]];
-let listFilter = store.get("filter", { tab: "All", customer: "", sort: "processed_at", dir: -1 }), query = "", redrawList = null;
-function showOrders() {
-  const search = h("input", { class: "search", type: "search", placeholder: "Search", "aria-label": "Search", value: query });
-  search.value = query;
-  const names = [...new Set(orders.map((o) => o.customer).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const pick = h("select", { "aria-label": "Customer", title: "Customer" }, h("option", { value: "" }, "All Customers"), names.map((n) => h("option", { value: n }, n)));
-  pick.value = names.includes(listFilter.customer) ? listFilter.customer : "";
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const pad = (n) => String(n).padStart(2, "0");
+function isoDate(v) {
+  let s = T(v), m;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if ((m = /([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/.exec(s))) { const i = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); if (i >= 0) return `${m[3]}-${pad(i + 1)}-${pad(m[2])}`; }
+  if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s))) return `${m[3]}-${pad(m[1])}-${pad(m[2])}`;
+  return "";
+}
+const stampValue = (v) => { const m = /(\d{1,2}):(\d{2})\s*([AP])M/i.exec(T(v)); return isoDate(v) + (m ? " " + pad((+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0)) + m[2] : ""); };
+const KEEP_RE = /logged to nsi|sent \(nsi not logged\)|sent \(no nsi\)|sample sent/i;
+// one order per PO: the latest log row wins, removed ones stay hidden (same rule as Recent POs)
+function ordersFrom(rows) {
+  const seen = new Map();
+  for (const r of rows) {
+    const c = (i) => r["c" + i];
+    if (!(T(c(2)) || T(c(3))) || /removed from recent/i.test(T(c(1)))) continue;
+    const emailed = [...T(c(1)).split(/\s*→\s*/)].reverse().map((s) => /^Emailed (.+)$/.exec(s)?.[1]).find(Boolean);
+    const ship = isoDate(c(6)), sent = KEEP_RE.test(T(c(1)));
+    seen.set(T(c(2)).toLowerCase() + "|" + (unq(c(3)) || unq(c(4))).toUpperCase(), {
+      row: r.row_no, at: stampValue(c(0)), steps: T(c(1)), so: unq(c(4)), po: unq(c(3)), customer: T(c(2)), ship_date: ship, warehouse: emailed || "",
+      total: num(c(14)), status: !sent ? "Draft" : ship && ship < todayVan() ? "Done" : "Open", text: T(c(11)),
+    });
+  }
+  return [...seen.values()];
+}
+const COLS = [["SO #", "so", "c-so strong"], ["PO #", "po", "c-po"], ["Customer", "customer", "c-cust grow"], ["Ship Date", "ship_date", "c-ship"], ["Warehouse", "warehouse", "c-wh"], ["Total", "total", "c-total num"], ["Status", "status", "c-status"], ["", "more", "c-more"]];
+let orders = [], query = "", listFilter = store.get("filter", { tab: "All", customer: "", sort: "at", dir: -1 }), redraw = null;
+async function loadOrders() {
+  const cols = "row_no," + Array.from({ length: 16 }, (_, i) => `c${i}:cells->>${i}`).join(",");
+  orders = ordersFrom((await allRows("legend", "NakedOrders Log", cols)).filter((r) => r.row_no > 1));
+}
+async function showOrders(quiet) {
+  if (quiet) { try { await loadOrders(); redraw?.(); } catch { /* next time */ } return; }
+  const search = searchBox(query);
+  const pick = h("select", { "aria-label": "Customer", title: "Customer" });
+  const fillPick = () => {
+    const names = [...new Set(orders.map((o) => o.customer).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    pick.replaceChildren(h("option", { value: "" }, "All Customers"), ...names.map((n) => h("option", { value: n }, n)));
+    pick.value = names.includes(listFilter.customer) ? listFilter.customer : "";
+  };
   const marker = h("i");
-  const tabs = ["All", "Draft", "Open", "Done", "Cancelled"].map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; draw(); } }, t));
+  if (!["All", "Draft", "Open", "Done"].includes(listFilter.tab)) listFilter.tab = "All";
+  const tabs = ["All", "Draft", "Open", "Done"].map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; draw(); } }, t));
   const seg = h("div", { class: "seg" }, marker, tabs);
   const box = h("div", { class: "card table orders" });
-  const neu = () => (location.hash = "#/order/new");
-  const val = (o, k) => (k === "total" ? totalOf(o) : k === "status" ? statusOf(o) : o[k]) ?? "";
+  const neu = () => (location.hash = "#/po");
   const draw = () => {
     store.set("filter", listFilter);
     for (const b of tabs) b.classList.toggle("on", b.textContent === listFilter.tab);
-    const on = tabs.find((b) => b.classList.contains("on")) || tabs[0];
+    const on = tabs.find((b) => b.classList.contains("on"));
     marker.style.width = on.offsetWidth + "px"; marker.style.transform = `translateX(${on.offsetLeft}px)`;
     const q = query.trim().toLowerCase();
-    const list = orders.filter((o) => (listFilter.tab === "All" || statusOf(o) === listFilter.tab) && (!pick.value || o.customer === pick.value) &&
-      (!q || [o.so, o.po, o.customer, o.dc, o.warehouse, ...o.lines.map((l) => l.sku)].join(" ").toLowerCase().includes(q)));
+    const list = orders.filter((o) => (listFilter.tab === "All" || o.status === listFilter.tab) && (!pick.value || o.customer === pick.value) &&
+      (!q || [o.so, o.po, o.customer, o.warehouse, o.text].join(" ").toLowerCase().includes(q)));
     const k = listFilter.sort;
-    list.sort((a, b) => { const x = val(a, k), y = val(b, k); return (typeof x === "number" || typeof y === "number" ? (+x || 0) - (+y || 0) : String(x).localeCompare(String(y), undefined, { numeric: true })) * listFilter.dir; });
+    list.sort((a, b) => (k === "total" ? (a.total || 0) - (b.total || 0) : String(a[k] ?? "").localeCompare(String(b[k] ?? ""), undefined, { numeric: true })) * listFilter.dir || b.row - a.row);
     box.replaceChildren(list.length ? h("table", null,
-      h("thead", null, h("tr", null, COLS.map(([n, key, c]) => h("th", { class: c.includes("num") ? "num" : "", onclick: () => { listFilter.dir = listFilter.sort === key ? -listFilter.dir : 1; listFilter.sort = key; draw(); } }, n + (listFilter.sort === key ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))))),
-      h("tbody", null, list.map((o) => h("tr", { tabindex: "0", onclick: () => (location.hash = "#/order/" + o.id), onkeydown: (e) => e.key === "Enter" && (location.hash = "#/order/" + o.id) },
-        COLS.map(([, key, c]) => h("td", { class: c }, key === "status" ? pill(statusOf(o)) : key === "total" ? money(totalOf(o)) : key === "ship_date" ? day(o.ship_date) : o[key] || "—")))))) : h("div", { class: "empty" }, "—"));
+      h("thead", null, h("tr", null, COLS.map(([n, key, c]) => h("th", { class: c.includes("num") ? "num" : "", onclick: () => { if (key === "more") return; listFilter.dir = listFilter.sort === key ? -listFilter.dir : 1; listFilter.sort = key; draw(); } }, n + (listFilter.sort === key ? (listFilter.dir > 0 ? " ↑" : " ↓") : ""))))),
+      h("tbody", null, list.map((o) => h("tr", { tabindex: "0", onclick: () => openOrder(o.row), onkeydown: (e) => e.key === "Enter" && openOrder(o.row) },
+        COLS.map(([, key, c]) => h("td", { class: c },
+          key === "status" ? pill(o.status) : key === "total" ? money(o.total) : key === "ship_date" ? day(o.ship_date) :
+          key === "more" ? iconBtn("more", "More", (e) => { e.stopPropagation(); openMenu(e.currentTarget, [{ label: "Delete", icon: "trash", danger: true, run: () => removeOrder(o) }]); }) : o[key] || "—")))))) : h("div", { class: "empty" }, "—"));
   };
   search.oninput = () => { query = search.value; draw(); };
   pick.onchange = () => { listFilter.customer = pick.value; draw(); };
-  main.replaceChildren(topBar("Orders", h("button", { class: "primary newbtn", type: "button", onclick: neu }, "New Order"), pick, search),
+  view.replaceChildren(topBar("Orders", h("button", { class: "primary newbtn", type: "button", onclick: neu }, "New Order"), pick, search),
     h("div", { class: "page" }, seg, box), iconBtn("plus", "New Order", neu, "fab primary"));
-  redrawList = () => box.isConnected && draw(); draw();
+  redraw = () => { if (!box.isConnected) return; fillPick(); draw(); };
+  fillPick(); draw();
+  try { await loadOrders(); redraw(); } catch { toast("Couldn't Load"); }
+}
+async function removeOrder(o) {
+  if (!(await confirmBox("Delete Order?", "Delete", true))) return;
+  const r = await sb.from("sheet_rows").select("cells").eq("book", "legend").eq("tab", "NakedOrders Log").eq("row_no", o.row).single();
+  if (r.error) return toast("Not Deleted");
+  const cells = [...r.data.cells];
+  cells[1] = (o.steps ? o.steps + " → " : "") + "Removed from Recent";
+  const u = await sb.from("sheet_rows").update({ cells }).eq("book", "legend").eq("tab", "NakedOrders Log").eq("row_no", o.row);
+  if (u.error) return toast("Not Deleted");
+  toast("Deleted"); showOrders(true);
 }
 
-/* ---------- one order ---------- */
-const FIELDS = ["customer", "po", "so", "status", "order_date", "ship_date", "inv_date", "dc", "delivery_method", "warehouse", "ship_to", "lines", "po_total", "notes"];
-const blankOrder = () => ({ customer: "", po: "", so: "", status: null, sent: false, order_date: todayVan(), ship_date: null, inv_date: null, dc: "", delivery_method: "", warehouse: "", ship_to: {}, lines: [], po_total: null, notes: "" });
+/* ---------- settings ---------- */
+const MAIL_KEYS = { test: "Test mode", testEmail: "Test email", allowed: "Allowed recipients", sender: "Sender name" };
+async function showSettings() {
+  const page = current;
+  view.replaceChildren(topBar("Settings"), h("div", { class: "page" }));
+  let s = {}, rows = [];
+  try { [s, rows] = await Promise.all([api({ action: "settings" }), allRows("legend", "NO Settings")]); if (s.error) throw s; } catch { toast("Couldn't Load"); return; }
+  if (current !== page) return;
+  const map = Object.fromEntries(rows.map((r) => [T(r.cells[0]), r]));
+  const val = (k) => T(map[MAIL_KEYS[k]]?.cells[1]);
 
-async function showOrder(id) {
-  const isNew = id === "new";
-  let saved = isNew ? blankOrder() : orders.find((o) => o.id === id);
-  if (!saved) { location.hash = "#/orders"; return; }
-  const o = structuredClone(saved);
-  dirty = false;
-  const save = h("button", { class: "primary", type: "button", disabled: true }, "Save");
-  const touch = () => { dirty = true; save.disabled = false; };
-  const field = (label, key, type, obj = o, cls) => {
-    const el = h("input", { type: type || "text", oninput: () => { obj[key] = type === "date" ? el.value || null : el.value; touch(); sync(); } });
-    el.value = obj[key] ?? ""; return h("label", { class: cls || "" }, label, el);
+  // one click at a time; the result appears as a notice
+  const act = (label, busy, run, cls) => {
+    const b = h("button", { type: "button", class: cls || "" }, label);
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = busy;
+      try { await run(); } catch (e) { toast(e.message || "Didn't Work"); }
+      b.disabled = false; b.textContent = label;
+    };
+    return b;
   };
-  const choose = (label, key, values, first, onpick) => {
-    const all = [...new Set([...values, o[key]].filter(Boolean))];
-    const el = h("select", { onchange: () => { o[key] = el.value || (key === "status" ? null : ""); touch(); onpick?.(); sync(); } }, h("option", { value: "" }, first), all.map((v) => h("option", { value: v }, v)));
-    el.value = o[key] || ""; return h("label", null, label, el);
-  };
+  const call = async (body) => { const r = await api(body); if (r.error) throw new Error(r.message || "Didn't Work"); return r; };
+  const input = (type, value, ph) => { const el = h("input", { type, autocomplete: "off", spellcheck: "false", placeholder: ph || "" }); el.value = value || ""; return el; };
+  const lab = (text, el) => h("label", null, text, el);
+  const card = (title, ...kids) => h("section", { class: "card sec" }, h("h3", null, title), h("div", { class: "stack tight" }, kids));
+  const actions = (...b) => h("div", { class: "actions" }, b);
 
-  const title = h("h2"), badge = h("span"), totalEl = h("div", { class: "total" }), casesEl = h("b"), eaEl = h("b");
-  function sync() {
-    title.textContent = isNew ? "New Order" : [o.so, o.po && "PO " + o.po].filter(Boolean).join(" · ") || o.customer || "Order";
-    badge.replaceChildren(pill(statusOf(o)));
-    totalEl.textContent = money(totalOf(o)) || "$0.00";
-    casesEl.textContent = (Math.round(sum(o.lines, (l) => (l.pack ? l.ea / l.pack : 0)) * 100) / 100).toLocaleString("en-US");
-    eaEl.textContent = Math.round(sum(o.lines, (l) => +l.ea)).toLocaleString("en-US");
-  }
+  /* email script */
+  const url = input("url", s.scriptUrl);
+  const saveUrl = async () => { await call({ action: "save", scriptUrl: url.value }); };
+  const copyScript = act("Copy Script", "Copying…", async () => {
+    const [tpl, sec] = await Promise.all([fetch("mailer.txt").then((r) => { if (!r.ok) throw new Error("Couldn't Copy"); return r.text(); }), call({ action: "script_secret" })]);
+    const code = tpl.replace("__SECRET__", sec.secret);
+    try { await navigator.clipboard.writeText(code); toast("Copied"); }
+    catch { const a = h("a", { href: URL.createObjectURL(new Blob([code], { type: "text/plain" })), download: "NakedOrders-Mailer.gs" }); a.click(); toast("Downloaded"); }
+  });
+  const testScript = act("Test", "Testing…", async () => { await saveUrl(); const r = await call({ action: "script_test" }); toast("Connected · " + r.account); });
 
-  /* lines */
-  const skuList = h("datalist", { id: "skus" }, products.map((p) => h("option", { value: p.sku }, p.data.ProductName || "")));
-  const body = h("tbody");
-  const changedLines = () => { o.po_total = null; touch(); sync(); };
-  function lineRow(l) {
-    const name = h("td", { class: "l-name grow" }, l.name || "");
-    const amt = h("td", { class: "l-amt num" });
-    const inp = (cls, type, label, value, oninput) => { const el = h("input", { class: cls, type, step: "any", min: "0", "aria-label": label, title: label, placeholder: label, oninput }); el.value = value ?? ""; return el; };
-    const cases = () => (l.pack ? Math.round((l.ea / l.pack) * 100) / 100 : "");
-    const cs = inp("qty", "number", "Cases", cases(), () => { if (!l.pack) return; l.ea = (num(cs.value) || 0) * l.pack; ea.value = l.ea; upd(); changedLines(); });
-    const ea = inp("qty", "number", "Eaches", l.ea, () => { l.ea = num(ea.value) || 0; cs.value = cases(); upd(); changedLines(); });
-    const price = inp("prc", "number", "Price", l.price, () => { l.price = num(price.value); upd(); changedLines(); });
-    const sku = inp("sku", "text", "SKU", l.sku, () => {
-      l.sku = sku.value.trim();
-      const p = products.find((x) => x.sku.toLowerCase() === l.sku.toLowerCase());
-      if (p) { l.sku = p.sku; l.name = p.data.ProductName || ""; l.pack = num(p.data.CasePack); name.textContent = l.name; cs.value = cases(); }
-      cs.disabled = !l.pack; upd(); changedLines();
-    });
-    sku.setAttribute("list", "skus"); cs.disabled = !l.pack;
-    const upd = () => (amt.textContent = money(amount(l)));
-    upd();
-    const tr = h("tr", null, h("td", { class: "l-sku" }, sku), name, h("td", null, cs), h("td", null, ea), h("td", null, price), amt,
-      h("td", { class: "l-x" }, iconBtn("x", "Remove", () => { o.lines.splice(o.lines.indexOf(l), 1); tr.remove(); changedLines(); })));
-    return tr;
-  }
-  body.append(...o.lines.map(lineRow));
-
-  /* ship to */
-  const shipBox = h("div", { class: "grid" });
-  const drawShip = () => shipBox.replaceChildren(field("Name", "name", "text", o.ship_to, "wide"), field("Address", "a1", "text", o.ship_to, "wide"), field("Address 2", "a2", "text", o.ship_to), field("City", "city", "text", o.ship_to), field("Province", "state", "text", o.ship_to), field("Postal Code", "postal", "text", o.ship_to), field("Country", "country", "text", o.ship_to));
-  drawShip();
-  const saveTo = h("select", { "aria-label": "Saved Address" });
-  const drawSaved = () => {
-    const list = shipTos.filter((s) => s.customer === o.customer);
-    saveTo.replaceChildren(h("option", { value: "" }, "Saved Address"), ...list.map((s, i) => h("option", { value: String(i) }, [s.data.DC, s.data.ShipToName, s.data.City].filter(Boolean).join(" · "))));
-    saveTo.hidden = !list.length;
-    saveTo.onchange = () => { const s = list[+saveTo.value]?.data; if (!s || saveTo.value === "") return;
-      o.ship_to = { name: s.ShipToName || "", a1: s.Address1 || s.Address || "", a2: s.Address2 || "", city: s.City || "", state: s.State || s.Province || "", postal: s.PostalCode || s.Postal || "", country: s.Country || "" }; drawShip(); touch(); };
-  };
-  drawSaved();
-  const custInput = field("Customer", "customer", "text", o, "wide");
-  custInput.lastChild.setAttribute("list", "custs"); custInput.lastChild.addEventListener("change", () => { const c = customers.find((x) => x.name === o.customer); if (c && isNew) { o.warehouse = c.data.Warehouse || ""; o.delivery_method = c.data.DeliveryMethod || ""; drawDetails(); } drawSaved(); });
-  const details = h("div", { class: "grid" });
-  function drawDetails() {
-    details.replaceChildren(custInput, field("PO #", "po"), field("SO #", "so"), field("DC", "dc"),
-      choose("Warehouse", "warehouse", ["DWS", "Apps Cargo", "Freeport", "Progressive"], "—"),
-      choose("Delivery", "delivery_method", ["Delivery", "CPU - Customer Pickup", "CPU/SHIP TO"], "—"),
-      choose("Status", "status", ["Draft", "Open", "Done", "Cancelled"], "Auto"));
-  }
-  drawDetails();
-
-  const history_ = h("div", { class: "hist" });
-  const notes = h("textarea", { "aria-label": "Notes", oninput: () => { o.notes = notes.value; touch(); } }); notes.value = o.notes || "";
-
-  save.onclick = async () => {
-    if (save.disabled) return; save.disabled = true; save.textContent = "Saving…";
-    const row = Object.fromEntries(FIELDS.map((k) => [k, o[k]]));
-    row.lines = o.lines.filter((l) => l.sku || l.ea);
-    row.edited = true; row.src_changed = false;
-    let r;
-    if (isNew) { row.key = row.po ? row.customer.toLowerCase() + "|" + row.po.toUpperCase() : "web:" + crypto.randomUUID(); r = await sb.from("orders").insert(row).select(); }
-    else r = await sb.from("orders").update(row).eq("id", saved.id).eq("updated_at", saved.updated_at).select();
-    save.textContent = "Save";
-    if (r.error || !r.data.length) { save.disabled = false; toast(r.error?.code === "23505" ? "PO Already Exists" : r.error ? "Not Saved" : "Changed Elsewhere, Reload"); return; }
-    const now = r.data[0], i = orders.findIndex((x) => x.id === now.id);
-    if (i >= 0) orders[i] = now; else orders.unshift(now);
-    dirty = false; toast("Saved");
-    if (isNew) location.hash = "#/order/" + now.id; else showOrder(now.id);
+  /* claude */
+  const keyIn = input("password", "", s.keyEnd ? "•••• " + s.keyEnd : "");
+  keyIn.setAttribute("autocomplete", "new-password");
+  const model = h("select", null, h("option", { value: "claude-haiku-5-5" }, "Haiku 5.5"), h("option", { value: "claude-sonnet-5-6" }, "Sonnet 5.6"));
+  model.value = s.model;
+  const saveKey = async () => {
+    const body = { action: "save", model: model.value };
+    if (keyIn.value.trim()) body.apiKey = keyIn.value.trim();
+    await call(body);
+    if (body.apiKey) { keyIn.placeholder = "•••• " + body.apiKey.slice(-4); keyIn.value = ""; }
   };
 
-  async function useLatest() {
-    if (!(await confirmBox("Replace With NakedOrders Version?", "Replace", true))) return;
-    const { key, processed_at, source, ...rest } = saved.src;
-    const r = await sb.from("orders").update({ ...rest, edited: false, src_changed: false }).eq("id", saved.id).select();
-    if (r.error || !r.data.length) return toast("Not Saved");
-    orders[orders.findIndex((x) => x.id === saved.id)] = r.data[0]; dirty = false; toast("Updated"); showOrder(saved.id);
-  }
-  async function remove() {
-    if (!(await confirmBox("Delete Order?", "Delete", true))) return;
-    const r = await sb.from("orders").update({ deleted_at: new Date().toISOString() }).eq("id", saved.id).select();
-    if (r.error || !r.data.length) return toast("Not Deleted");
-    orders = orders.filter((x) => x.id !== saved.id); dirty = false; toast("Deleted"); location.hash = "#/orders";
-  }
+  /* email rules */
+  const testMode = h("input", { type: "checkbox", class: "switch" }); testMode.checked = val("test").toUpperCase() !== "FALSE";
+  const testEmail = input("email", val("testEmail"));
+  const allowed = h("textarea", { spellcheck: "false" }); allowed.value = val("allowed");
+  const sender = input("text", val("sender"));
+  const saveRules = async () => {
+    const values = { test: testMode.checked ? "TRUE" : "FALSE", testEmail: testEmail.value.trim(), allowed: allowed.value.trim(), sender: sender.value.trim() };
+    for (const [k, v] of Object.entries(values)) {
+      const row = map[MAIL_KEYS[k]];
+      if (row) { const cells = [row.cells[0], v, row.cells[2] || ""]; must(await sb.from("sheet_rows").update({ cells }).eq("book", "legend").eq("tab", "NO Settings").eq("row_no", row.row_no)); row.cells = cells; }
+    }
+    toast("Saved");
+  };
 
-  const bar = h("div", { class: "top" }, iconBtn("back", "Back", () => (location.hash = "#/orders")), title, badge,
-    saved.src_changed ? h("button", { class: "flag", type: "button", title: "Changed In NakedOrders", onclick: useLatest }, "Updated In NakedOrders") : null,
-    save, isNew ? null : iconBtn("more", "More", (e) => openMenu(e.currentTarget, [...(saved.src ? [{ label: "Use Latest", icon: "sync", run: useLatest }] : []), { label: "Delete", icon: "trash", danger: true, run: remove }])));
-
-  const sec = (name, ...kids) => h("section", { class: "card sec" }, name ? h("h3", null, name) : null, kids);
-  main.replaceChildren(bar, h("div", { class: "page" }, h("div", { class: "cols" },
-    h("div", { class: "stack" },
-      sec("Order", details),
-      sec("Lines", skuList, h("table", { class: "lines" }, h("thead", null, h("tr", null, ["SKU", "Product", "Cases", "Eaches", "Price", "Amount", ""].map((n) => h("th", { class: n === "Amount" ? "num" : "" }, n)))), body),
-        h("button", { type: "button", onclick: () => { const l = { sku: "", name: "", ea: 0, pack: null, price: null }; o.lines.push(l); body.append(lineRow(l)); changedLines(); body.lastChild.querySelector("input").focus(); } }, icon("plus"), " Add Line")),
-      sec("Ship To", saveTo, h("div", { style: "height:12px" }), shipBox),
-      sec("Notes", notes)),
-    h("div", { class: "stack rail" },
-      sec(null, h("div", { class: "muted" }, "Total"), totalEl, h("div", { class: "kv" }, h("span", null, "Cases"), casesEl), h("div", { class: "kv" }, h("span", null, "Eaches"), eaEl)),
-      sec("Dates", h("div", { class: "stack" }, field("Order Date", "order_date", "date"), field("Ship Date", "ship_date", "date"), field("Invoice Date", "inv_date", "date"))),
-      isNew ? null : sec("History", history_)))),
-    h("datalist", { id: "custs" }, customers.map((c) => h("option", { value: c.name }))));
-  sync();
-  if (!isNew) {
-    const r = await sb.from("order_events").select("*").eq("order_id", saved.id).order("at", { ascending: false }).limit(30);
-    const events = (r.data || []).map((e) => h("div", null, e.action, h("small", null, stamp(e.at) + " · " + e.detail)));
-    if (saved.steps?.length) events.push(h("div", null, saved.steps.join(" → "), h("small", null, stamp(saved.processed_at) + " · NakedOrders")));
-    history_.replaceChildren(...events);
-  }
+  view.replaceChildren(topBar("Settings", h("button", { type: "button", class: "mobonly", onclick: signOut }, "Sign Out")),
+    h("div", { class: "page settings" },
+      card("Email Script", lab("Web App Link", url), actions(copyScript, testScript, act("Save", "Saving…", async () => { await saveUrl(); toast("Saved"); }, "primary"))),
+      card("Claude API", lab("API Key", keyIn), lab("Model", model), actions(
+        act("Test", "Testing…", async () => { await saveKey(); await call({ action: "key_test" }); toast("Connected"); }),
+        act("Save", "Saving…", async () => { await saveKey(); toast("Saved"); }, "primary"))),
+      card("Email Rules", h("label", { class: "row" }, h("span", null, "Test Mode"), testMode), lab("Test Email", testEmail), lab("Allowed Recipients", allowed), lab("Sender Name", sender),
+        actions(act("Save", "Saving…", saveRules, "primary")))));
 }
 
 /* ---------- start ---------- */
 let started = false;
-async function start() {
-  buildShell();
-  try { await loadAll(); } catch { toast("Couldn't Load"); }
-  lastHash = location.hash || "#/orders"; route();
+function start() {
+  buildShell(); route();
   if (started) return; started = true;
   window.addEventListener("hashchange", route);
-  window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
-  const refresh = async () => { if (document.hidden || dirty || !main?.isConnected || (location.hash && !location.hash.startsWith("#/orders"))) return; try { await loadAll(); redrawList?.(); } catch { /* next time */ } };
+  const refresh = () => { if (!document.hidden && main?.isConnected && current === "orders") showOrders(true); };
   setInterval(refresh, 60000); window.addEventListener("focus", refresh);
 }
 sb.auth.getSession().then(({ data }) => (data.session ? start() : showLogin()));

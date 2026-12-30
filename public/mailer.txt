@@ -1,0 +1,226 @@
+/**
+ * NakedOrders web app mailer. Runs as operations@nakedandsaucy.com.
+ * The web app sends each email job to this script; it sends from Gmail with the signature and attachment,
+ * or finds / replies on a warehouse thread. NSI logging is done by the web app.
+ * Deploy > New deployment > Web app > Execute as: Me, Who has access: Anyone. Needs the Gmail API service.
+ */
+const SECRET = '__SECRET__';
+const VERSION = 'v12 web · Dec 30 2026';
+const COL = { id: 1, created: 2, type: 3, status: 4, processed: 5, result: 6, to: 7, cc: 8, bcc: 9, subject: 10, html: 11, attName: 12, attMime: 13, nsi: 14, data: 15 };
+const CHUNK_COLS = 36;
+
+// run this once from the editor so Google asks for permission
+function setup() {
+  GmailApp.getAliases();
+  signature_();
+  Logger.log('Ready. Sending as ' + Session.getEffectiveUser().getEmail());
+}
+
+function doPost(e) {
+  const out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  try {
+    const body = JSON.parse(e.postData.contents);
+    if (body.secret !== SECRET) return out({ ok: false, error: 'This script belongs to a different app. Copy the script again from Settings' });
+    if (body.type === 'ping') return out({ ok: true, account: Session.getEffectiveUser().getEmail(), version: VERSION });
+    if (body.type !== 'job') return out({ ok: false, error: 'Unknown request' });
+    const row = body.row.slice();
+    while (row.length < COL.data - 1 + CHUNK_COLS) row.push('');
+    const lock = LockService.getScriptLock();
+    lock.waitLock(60000);
+    try {
+      // the same job is never sent twice
+      const cache = CacheService.getScriptCache(), key = 'job-' + row[COL.id - 1];
+      const before = cache.get(key);
+      if (before) return out({ ok: true, status: 'SENT', result: before });
+      const r = handleJob_(row, body.cfg);
+      if (String(r.status).indexOf('SENT') === 0) cache.put(key, String(r.result).slice(0, 90000), 21600);
+      return out({ ok: true, status: r.status, result: r.result });
+    } finally { lock.releaseLock(); }
+  } catch (err) {
+    return out({ ok: false, error: String(err && err.message || err) });
+  }
+}
+
+function handleJob_(row, cfg) {
+  cfg.testEmail = String(cfg.testEmail || Session.getEffectiveUser().getEmail()).trim();
+  const type = String(row[COL.type - 1]).trim().toLowerCase();
+  if (type === 'find') return findThread_(jobParams_(row), cfg);
+  if (type === 'reply') return replyThread_(jobParams_(row), row, cfg);
+  if (type !== 'email') throw new Error('Unknown job type: ' + type);
+
+  let to = list_(row[COL.to - 1]), cc = list_(row[COL.cc - 1]), bcc = list_(row[COL.bcc - 1]);
+  let subject = String(row[COL.subject - 1] || '').trim();
+  const html = String(row[COL.html - 1] || '');
+  if (!to.length) throw new Error('No To address');
+  if (!subject) throw new Error('No subject');
+
+  // safety: only allowed recipients
+  const bad = to.concat(cc, bcc).filter(a => !allowed_(a, cfg.allowed));
+  if (bad.length) throw new Error('Not on the allowed list: ' + bad.join(', '));
+
+  if (cfg.test) {                                         // test mode: only to the test address
+    subject = '[TEST → ' + to.join(', ') + (cc.length ? ' cc ' + cc.join(', ') : '') + '] ' + subject;
+    to = [cfg.testEmail]; cc = []; bcc = [];
+  }
+
+  // attachment
+  const attachments = [];
+  const b64 = row.slice(COL.data - 1, COL.data - 1 + CHUNK_COLS).map(String).join('').replace(/\s/g, '');
+  if (b64) {
+    const name = String(row[COL.attName - 1] || 'attachment');
+    const mime = String(row[COL.attMime - 1] || 'application/octet-stream');
+    attachments.push(Utilities.newBlob(Utilities.base64Decode(b64), mime, name));
+  }
+
+  const body = html + signature_();
+  GmailApp.sendEmail(to.join(','), subject, htmlToText_(html), {
+    htmlBody: body, cc: cc.join(','), bcc: bcc.join(','), attachments: attachments, name: cfg.senderName
+  });
+
+  return { status: 'SENT', result: 'Emailed ' + to.join(', ') + (cc.length ? ' (cc ' + cc.join(', ') + ')' : '') };
+}
+
+// ---------- Labels Generator: find the order's warehouse thread, reply on it with the ASN ----------
+function jobParams_(row) { const j = String(row[COL.nsi - 1] || '').trim(); return j ? JSON.parse(j) : {}; }
+function myAddresses_() {
+  const me = Session.getEffectiveUser().getEmail().toLowerCase();
+  let al = []; try { al = GmailApp.getAliases().map(a => a.toLowerCase()); } catch (e) {}
+  return [me].concat(al);
+}
+function emails_(s) { return (String(s || '').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []).map(x => x.toLowerCase()); }
+function whOf_(addrs) {
+  const a = addrs.join(' ');
+  if (/dwslogistics\.com/.test(a)) return 'DWS';
+  if (/appscargo\.com/.test(a)) return 'Apps Cargo';
+  if (/freeport-logistics\.com/.test(a)) return 'Freeport';
+  if (/progressivelogistics\.com/.test(a)) return 'Progressive';
+  return '';
+}
+// Reply-all list for a thread: first To + everyone who replied, CC = every CC on it, minus our own addresses.
+function replyAll_(msgs, mine) {
+  const notMe = a => mine.indexOf(a) < 0;
+  let to = emails_(msgs[0].getTo());
+  msgs.slice(1).forEach(m => emails_(m.getFrom()).forEach(a => { if (to.indexOf(a) < 0) to.push(a); }));
+  let cc = [];
+  msgs.forEach(m => emails_(m.getCc()).forEach(a => { if (cc.indexOf(a) < 0 && to.indexOf(a) < 0) cc.push(a); }));
+  return { to: to.filter(notMe), cc: cc.filter(notMe) };
+}
+// US threads (KEHE, Thrive: Freeport / Progressive): reply only to the people on the initial email (its To and Cc),
+// nobody added from later replies.
+function usReply_(msgs, mine) {
+  const notMe = a => mine.indexOf(a) < 0, first = msgs[0];
+  const to = emails_(first.getTo()).filter(notMe);
+  const cc = emails_(first.getCc()).filter(a => notMe(a) && to.indexOf(a) < 0);
+  return { to: to, cc: cc };
+}
+// The message as it reads in Gmail: quoted history, "> " lines, [cid:…] image codes and link codes removed; line breaks kept.
+function mailText_(m, max) {
+  let t = String(m.getPlainBody() || '').replace(/\r/g, '');
+  t = t.split(/\n[ \t]*On [^\n]*(?:\n[^\n]*)?wrote:|\n[ \t]*From: [^\n]+\n[ \t]*(?:Sent|Date): |\n-{2,}\s*(?:Original|Forwarded) Message|\n_{5,}/)[0];
+  t = t.split('\n').filter(l => !/^\s*>/.test(l)).join('\n');
+  t = t.replace(/\[cid:[^\]]*\]/gi, '').replace(/\[image:[^\]]*\]/gi, '').replace(/<(https?:|mailto:)[^>]*>/gi, '')
+       .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return t.length > max ? t.slice(0, max).trim() + '…' : t;
+}
+function shortText_(m) {
+  return m.getPlainBody().split(/\n\s*(On .+wrote:|From:|-{3,}|_{5,})/)[0].replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+// Looks only at emails operations@ sent (NakedOrders) in the last 60 days. PO in the subject wins, then PO in the body; newest first.
+// Returns every match (best first, up to 8), each with its messages so the page can show the replies.
+function findThread_(p, cfg) {
+  const po = String(p.po || '').trim();
+  if (!/^[A-Za-z0-9-]{4,}$/.test(po)) throw new Error('No PO number to search for');
+  const mine = myAddresses_(), market = p.market || 'CA';
+  const hits = [];
+  GmailApp.search('in:sent "' + po + '" newer_than:60d', 0, 40).forEach(t => {
+    const msgs = t.getMessages(), first = msgs[0];
+    if (!mine.some(m => emails_(first.getFrom()).indexOf(m) >= 0)) return;     // must be started by us
+    const wh = whOf_(emails_(first.getTo() + ',' + first.getCc()));
+    if (!wh) return;                                                             // warehouse emails only
+    if (market === 'US' ? (wh !== 'Freeport' && wh !== 'Progressive') : (wh === 'Freeport' || wh === 'Progressive')) return;   // US orders: Freeport / Progressive threads only
+    const subj = first.getSubject();
+    const inSubj = subj.indexOf(po) >= 0, inBody = first.getPlainBody().indexOf(po) >= 0;
+    if (!inSubj && !inBody) return;
+    const isMine = m => mine.some(x => emails_(m.getFrom()).indexOf(x) >= 0);
+    const replies = msgs.slice(1).filter(m => !isMine(m));
+    const last = replies[replies.length - 1];
+    let ack = null;
+    if (last) { const txt = shortText_(last), sm = /\bS\s*#?\s*-?\s*(\d{5,9})\b/i.exec(txt); ack = { from: last.getFrom(), date: last.getDate().toISOString(), text: txt, s: sm ? sm[1] : '' }; }
+    const ra = market === 'US' ? usReply_(msgs, mine) : replyAll_(msgs, mine);
+    hits.push({ threadId: t.getId(), subject: subj, date: first.getDate().toISOString(), wh: wh,
+      to: emails_(first.getTo()).join(', '), cc: emails_(first.getCc()).join(', '), replyTo: ra.to.join(', '), replyCc: ra.cc.join(', '),
+      inSubj: inSubj, last: t.getLastMessageDate().getTime(), ack: ack,
+      messages: msgs.slice(-8).map(m => ({ from: m.getFrom(), date: m.getDate().toISOString(), mine: isMine(m), text: mailText_(m, 1200) })), more: Math.max(0, msgs.length - 8) });
+  });
+  if (!hits.length) return { status: 'NOT FOUND', result: JSON.stringify({ count: 0, hits: [] }) };
+  hits.sort((a, b) => (b.inSubj - a.inSubj) || (b.last - a.last));
+  const out = { count: hits.length, hits: hits.slice(0, 8) };
+  let json = JSON.stringify(out);
+  while (json.length > 45000 && out.hits.length > 1) { out.hits.pop(); json = JSON.stringify(out); }
+  if (json.length > 45000) { out.hits.forEach(h => h.messages.forEach(x => { if (x.text.length > 400) x.text = x.text.slice(0, 400) + '…'; })); json = JSON.stringify(out); }
+  return { status: 'FOUND', result: json };
+}
+// Reply-all on that thread. The page can send its own To / CC / body (edited in the composer); otherwise
+// everyone who was on it (To + CC + whoever replied) minus us, and "ASN attached.". Signature is always added.
+function replyThread_(p, row, cfg) {
+  const t = GmailApp.getThreadById(String(p.threadId || ''));
+  if (!t) throw new Error('Thread not found');
+  const msgs = t.getMessages(), first = msgs[0], last = msgs[msgs.length - 1];
+  const mine = myAddresses_(), notMe = a => mine.indexOf(a) < 0;
+  const ra = p.market === 'US' ? usReply_(msgs, mine) : replyAll_(msgs, mine);
+  let to = p.to != null ? emails_(p.to).filter(notMe) : ra.to;
+  let cc = p.cc != null ? emails_(p.cc).filter(a => notMe(a) && to.indexOf(a) < 0) : ra.cc;
+  if (!to.length) throw new Error('No one to reply to on that thread');
+  const bad = to.concat(cc).filter(a => !allowed_(a, cfg.allowed));
+  if (bad.length) throw new Error('Not on the allowed list: ' + bad.join(', '));
+  let subject = 'Re: ' + String(first.getSubject()).replace(/^(re|fw|fwd):\s*/i, '');
+  if (cfg.test) { subject = '[TEST → ' + to.join(', ') + (cc.length ? ' cc ' + cc.join(', ') : '') + '] ' + subject; to = [cfg.testEmail]; cc = []; }
+
+  const names = String(row[COL.attName - 1] || '').split('|').filter(Boolean);
+  const mime = String(row[COL.attMime - 1] || 'application/pdf');
+  const datas = row.slice(COL.data - 1, COL.data - 1 + CHUNK_COLS).map(String).join('').replace(/\s/g, '').split('|').filter(Boolean);
+  const html = (String(p.html || '').trim() || '<p>ASN attached.</p>') + signature_();
+  const msgId = last.getHeader('Message-ID') || first.getHeader('Message-ID');
+  const refs = [first.getHeader('References'), msgId].filter(Boolean).join(' ').trim();
+  const b = 'NO' + Utilities.getUuid().replace(/-/g, '');
+  const enc = s => '=?UTF-8?B?' + Utilities.base64Encode(s, Utilities.Charset.UTF_8) + '?=';
+  const wrap = s => s.replace(/(.{76})/g, '$1\r\n');
+  let m = '';
+  m += 'From: ' + enc(cfg.senderName) + ' <' + Session.getEffectiveUser().getEmail() + '>\r\n';
+  m += 'To: ' + to.join(', ') + '\r\n';
+  if (cc.length) m += 'Cc: ' + cc.join(', ') + '\r\n';
+  m += 'Subject: ' + enc(subject) + '\r\n';
+  if (msgId) m += 'In-Reply-To: ' + msgId + '\r\nReferences: ' + refs + '\r\n';
+  m += 'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="' + b + '"\r\n\r\n';
+  m += '--' + b + '\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + wrap(Utilities.base64Encode(html, Utilities.Charset.UTF_8)) + '\r\n';
+  names.forEach((n, i) => {
+    if (!datas[i]) return;
+    m += '--' + b + '\r\nContent-Type: ' + mime + '; name="' + n + '"\r\nContent-Disposition: attachment; filename="' + n + '"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + wrap(datas[i]) + '\r\n';
+  });
+  m += '--' + b + '--';
+  Gmail.Users.Messages.send({ raw: Utilities.base64EncodeWebSafe(m), threadId: t.getId() }, 'me');
+  return { status: 'SENT', result: 'Replied on "' + first.getSubject() + '" to ' + to.join(', ') + (cc.length ? ' (cc ' + cc.join(', ') + ')' : '') + ' · ' + names.join(', ') };
+}
+
+function list_(v) { return String(v || '').split(/[,;\n]/).map(s => s.trim()).filter(Boolean); }
+function allowed_(addr, allowList) {
+  const a = addr.toLowerCase(); const dom = a.split('@')[1] || '';
+  return allowList.some(x => x === a || x === dom);
+}
+function htmlToText_(h) {
+  return String(h).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr|li)>/gi, '\n').replace(/<\/td>/gi, '\t')
+    .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+}
+// operations@ Gmail signature (needs the Gmail API service added in the editor; skipped if not)
+function signature_() {
+  try {
+    const me = Session.getEffectiveUser().getEmail();
+    const sa = Gmail.Users.Settings.SendAs.list('me').sendAs || [];
+    const s = sa.find(x => x.sendAsEmail === me) || sa.find(x => x.isDefault);
+    if (!s || !s.signature) return '';
+    // drop blank lines at the top of the signature so it sits right under the message
+    const sig = String(s.signature).replace(/^(\s|<br\s*\/?>|<div>\s*(<br\s*\/?>)?\s*<\/div>|<p>\s*(&nbsp;|<br\s*\/?>)?\s*<\/p>)+/i, '');
+    return '<div style="margin-top:16px">' + sig + '</div>';
+  } catch (e) { return ''; }
+}
+
