@@ -98,7 +98,7 @@ async function allRows(book, tab, cols) {
 }
 
 /* what the NakedOrders screens use from the app around them */
-window.NO_APP = {
+window.NO_APP = { toast: (t) => toast(t), leave: () => leave(),
   sb, api,
   changed() { if (current === "orders") showOrders(true); },
   // ask the server to send a queued email; if it can't be reached, say so instead of leaving it waiting
@@ -117,7 +117,9 @@ window.NO_APP = {
 
 /* ---------- shell and routing ---------- */
 let main, view, frameBox, frame = null, navBtns = {}, current = "", wired = false;
-const PAGES = [["po", "Purchase Orders", "po", "PO"], ["labels", "Labels", "labels"], ["orders", "Orders", "orders"], ["products", "Products", "box"], ["customers", "Customers", "users"]];
+// the order screen (Purchase Orders and Labels) has no tab of its own: it opens from New Order or from an order
+const PAGES = [["orders", "Orders", "orders"], ["products", "Products", "box"], ["customers", "Customers", "users"]];
+const inOrder = (p) => p === "po" || p === "labels";
 function buildShell() {
   const shell = h("div", { class: "shell" + (store.get("mini", false) ? " mini" : "") });
   navBtns = {}; frame = null; current = "";
@@ -144,7 +146,7 @@ function ensureFrame(section) {
     if (!card) return;
     // its own section switcher moves the sidebar highlight too
     new MutationObserver(() => {
-      if (current !== "po" && current !== "labels") return;
+      if (!inOrder(current)) return;
       const now = card.classList.contains("lbMode") ? "labels" : "po";
       if (now === current) return;
       current = now; history.replaceState(null, "", "#/" + now); mark();
@@ -152,14 +154,45 @@ function ensureFrame(section) {
   });
   frameBox.append(frame);
 }
-const mark = () => { for (const [k, b] of Object.entries(navBtns)) b.classList.toggle("on", k === current); };
+const mark = () => { for (const [k, b] of Object.entries(navBtns)) b.classList.toggle("on", k === (inOrder(current) ? "orders" : current)); };
+/* unsaved work on the order screen: Save, Discard, or click outside to stay */
+function askSave(saved) {
+  return new Promise((resolve) => {
+    const done = (v) => { scrim.remove(); resolve(v); };
+    const scrim = h("div", { class: "scrim", onclick: (e) => e.target === scrim && done("") },
+      h("div", { class: "dialog", role: "dialog" }, h("h3", null, saved ? "Save Changes?" : "Save Order?"),
+        h("div", null, h("button", { type: "button", class: "danger", onclick: () => done("discard") }, "Discard"),
+          h("button", { type: "button", class: "primary", onclick: () => done("save") }, "Save"))));
+    document.body.append(scrim);
+  });
+}
+let asking = null;
+function leave() {
+  const w = frame?.contentWindow;
+  if (!w?.__noDirty?.()) return Promise.resolve(true);
+  return (asking ||= (async () => {
+    const choice = await askSave(w.__noSaved());
+    if (choice === "discard") { w.__noNew(); return true; }
+    if (choice !== "save") return false;
+    const res = await w.__noSave();
+    toast(res === "ok" ? "Saved" : res === "need" ? "Add a Customer and PO # or SO # First" : "Couldn't Save");
+    return res === "ok";
+  })().finally(() => (asking = null)));
+}
 function route() {
   if (!main?.isConnected) return;
   closeMenu();
   const page = (location.hash.split("/")[1] || "orders");
-  current = navBtns[page] ? page : "orders";
+  const next = navBtns[page] || inOrder(page) ? page : "orders";
+  if (inOrder(current) && !inOrder(next) && frame?.contentWindow?.__noDirty?.()) {
+    // stay on the order until she chooses
+    history.replaceState(null, "", "#/" + current);
+    leave().then((ok) => { if (ok) location.hash = "#/" + next; });
+    return;
+  }
+  current = next;
   mark();
-  const inFrame = current === "po" || current === "labels";
+  const inFrame = inOrder(current);
   frameBox.classList.toggle("off", !inFrame); view.hidden = inFrame;
   if (inFrame) {
     ensureFrame(current);
@@ -172,17 +205,24 @@ function route() {
   if (current === "settings") return showSettings();
   return showOrders();
 }
+async function whenReady(run) {
+  for (let i = 0; i < 100; i++) {
+    const w = frame?.contentWindow;
+    if (w?.__noReady?.()) return run(w);
+    await sleep(200);
+  }
+  toast("Still Loading, Try Again");
+}
 async function openOrder(rowNo) {
   location.hash = "#/po";
   try {
     const cells = must(await sb.from("sheet_rows").select("cells").eq("book", "legend").eq("tab", "NakedOrders Log").eq("row_no", rowNo).single()).cells;
-    for (let i = 0; i < 100; i++) {
-      const w = frame?.contentWindow;
-      if (w?.__noReady?.()) { if (!w.__noOpen(cells)) toast("Couldn't Open"); return; }
-      await sleep(200);
-    }
-    toast("Still Loading, Try Again");
+    await whenReady((w) => { if (!w.__noOpen(cells)) toast("Couldn't Open"); });
   } catch { toast("Couldn't Open"); }
+}
+function newOrder() {
+  location.hash = "#/po";
+  whenReady((w) => w.__noNew());
 }
 
 /* ---------- list pages ---------- */
@@ -254,7 +294,7 @@ async function showOrders(quiet) {
   const tabs = ["All", "Draft", "Open", "Done"].map((t) => h("button", { type: "button", onclick: () => { listFilter.tab = t; draw(); } }, t));
   const seg = h("div", { class: "seg" }, marker, tabs);
   const box = h("div", { class: "card table orders" });
-  const neu = () => (location.hash = "#/po");
+  const neu = newOrder;
   const draw = () => {
     store.set("filter", listFilter);
     for (const b of tabs) b.classList.toggle("on", b.textContent === listFilter.tab);
@@ -368,6 +408,8 @@ async function showSettings() {
 /* ---------- start ---------- */
 let started = false;
 function start() {
+  // a reload starts on the Orders list
+  if (inOrder(location.hash.split("/")[1])) history.replaceState(null, "", "#/orders");
   buildShell(); route();
   if (started) return; started = true;
   window.addEventListener("hashchange", route);
